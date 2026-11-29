@@ -1,7 +1,7 @@
 {
- "version": "1.2.0",
+ "version": "1.2.1",
  "date": "2026-11-29",
- "notes": "9 камер, режим экрана Imou (screen:N)",
+ "notes": "Исправлены иконки в заголовках карточек",
  "files": [
   "css/app.css",
   "js/config.js",
