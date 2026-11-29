@@ -2,7 +2,7 @@
 const HR=window.HR,esc=HR.esc;
 const U=HR.ui={esc};
 U.title=({eyebrow,title,sub,actions})=>`<div class="page-title"><div><div class="eyebrow">${esc(eyebrow||'HR DEPARTMENT')}</div><h1>${esc(title||'')}</h1>${sub?`<p>${esc(sub)}</p>`:''}</div>${actions?`<div class="act">${actions}</div>`:''}</div>`;
-U.card=(inner,o={})=>`<div class="card ${o.cls||''}">${o.title?`<h3>${esc(o.title)}${o.right?`<span class="r">${o.right}</span>`:''}</h3>`:''}${inner}</div>`;
+U.card=(inner,o={})=>`<div class="card ${o.cls||''}">${o.title?`<h3>${String(o.title).startsWith('<svg')?o.title:esc(o.title)}${o.right?`<span class="r">${o.right}</span>`:''}</h3>`:''}${inner}</div>`;
 U.badge=(t,tone)=>`<span class="badge ${tone||''}">${esc(t)}</span>`;
 U.stat=(l,v,sub,tone)=>`<div class="card stat"><div class="l">${esc(l)}</div><div class="v">${v}</div>${sub!=null&&sub!==''?`<div class="sub">${tone?U.badge(sub,tone):esc(sub)}</div>`:''}</div>`;
 U.prog=(p,c)=>`<div class="prog"><i style="width:${Math.max(0,Math.min(100,+p||0))}%;${c?'background:'+c:''}"></i></div>`;
