@@ -1,0 +1,19 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Alfajr · HR Department</title>
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Alfajr HR"><meta name="theme-color" content="#f7f3ee">
+<link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-180.png"><link rel="manifest" href="manifest.json">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head><body>
+<div id="boot" class="boot"><div class="logo-xl"></div></div>
+<div id="root"></div><div id="toasts"></div><div id="modals"></div>
+<script>
+/* Loader: always fetches fresh version.json, then loads files with ?v=version — updates never need reinstalling */
+(async function(){let v={version:'0',files:[]};
+ try{v=await (await fetch('version.json?t='+Date.now(),{cache:'no-store'})).json()}catch(e){try{v=JSON.parse(localStorage.getItem('hr_ver_cache'))||v}catch(_){}}
+ try{localStorage.setItem('hr_ver_cache',JSON.stringify(v))}catch(e){}
+ window.HR_VERSION=v.version;const q='?v='+encodeURIComponent(v.version);
+ for(const f of v.files.filter(f=>f.endsWith('.css'))){const l=document.createElement('link');l.rel='stylesheet';l.href=f+q;document.head.appendChild(l)}
+ for(const f of v.files.filter(f=>f.endsWith('.js'))){await new Promise(r=>{const s=document.createElement('script');s.src=f+q;s.onload=r;s.onerror=r;document.body.appendChild(s)})}
+ if(window.HR&&HR.start)HR.start();else document.getElementById('boot').innerHTML='<p style="font-family:sans-serif">Нет связи. Обновите страницу.</p>'})();
+</script>
+</body></html>

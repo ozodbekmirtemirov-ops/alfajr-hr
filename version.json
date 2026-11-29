@@ -1,0 +1,18 @@
+{
+ "version": "1.2.0",
+ "date": "2026-11-29",
+ "notes": "9 камер, режим экрана Imou (screen:N)",
+ "files": [
+  "css/app.css",
+  "js/config.js",
+  "js/core.js",
+  "js/ui.js",
+  "js/m-overview.js",
+  "js/m-employees.js",
+  "js/m-attendance.js",
+  "js/m-regulations.js",
+  "js/m-kpi.js",
+  "js/m-penalties.js",
+  "js/m-cameras.js"
+ ]
+}

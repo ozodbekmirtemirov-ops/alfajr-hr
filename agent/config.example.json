@@ -1,0 +1,10 @@
+{
+  "supabase_url": "https://YOUR-PROJECT.supabase.co",
+  "anon_key": "YOUR_ANON_KEY",
+  "email": "YOUR_CAMERA_LOGIN@alfajr.app",
+  "password": "YOUR_CAMERA_PASSWORD",
+  "interval_s": 3,
+  "phone_alert_min": 15,
+  "absence_min": 20,
+  "work_hours": null
+}
