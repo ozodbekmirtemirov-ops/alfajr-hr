@@ -62,3 +62,11 @@ a{color:var(--b);text-decoration:none}button,input,select,textarea{font:inherit;
 @media(min-width:960px){.tabs.depbar{display:grid!important;left:50%;right:auto;transform:translateX(-50%);width:560px;bottom:14px;border:1px solid var(--line);border-radius:22px;box-shadow:var(--shL);padding:6px}.main{padding:16px 32px 110px}.top{padding:14px 32px 8px}.secnav{padding:6px 32px 12px;top:62px}}
 
 .updbar{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + var(--st));z-index:250;width:min(520px,calc(100% - 20px));display:flex;gap:12px;align-items:center;background:var(--t);color:var(--bg);padding:12px 12px 12px 16px;border-radius:16px;box-shadow:var(--shL);animation:rise .3s}.updbar .btn{background:var(--gold);border-color:var(--gold);color:#fff}
+/* v1.2.2 layout fixes */
+.grid>.card,.grid>*>.card{margin-top:0!important}
+.grid>*{min-width:0}
+.card{min-width:0;overflow-wrap:anywhere}
+.stat{display:flex;flex-direction:column;align-items:flex-start;gap:6px;height:100%}
+.stat .l,.stat .v,.stat .sub{max-width:100%}
+.stat .sub{margin-top:auto}
+.badge{white-space:normal;max-width:100%;line-height:1.35;text-align:left}
