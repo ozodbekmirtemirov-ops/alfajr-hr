@@ -43,7 +43,7 @@ HR.notify=async(uid,category,title,body,link)=>{if(!HR.isAdmin)return HR.notifyA
 HR.notifyAdmins=async(category,title,body,link)=>{const{error}=await HR.db.rpc('hr_notify_admins',{cat:category,ttl:title,bdy:body||'',lnk:link||''});if(error)console.warn(error)};
 HR.audit=async(action,entity,entityId,details)=>{try{await HR.db.from('hr_audit_logs').insert({actor_id:HR.uid,action,entity,entity_id:entityId==null?null:String(entityId),details:details||{}})}catch(e){}};
 HR.ai=async(task,payload)=>{try{const{data,error}=await HR.db.functions.invoke('hr-ai',{body:{task,payload}});if(error)return{ok:false,reason:'not_configured',error:error.message};return data&&data.ok?data:{ok:false,reason:(data&&data.reason)||'error'}}catch(e){return{ok:false,reason:'not_configured'}}};
-const emailOf=phone=>String(phone).replace(/\D/g,'')+'@'+C.EMAIL_DOMAIN;
+const emailOf=phone=>{let d=String(phone).replace(/\D/g,'');if(d.length===12&&d.startsWith('998'))d=d.slice(3);return d+'@'+C.EMAIL_DOMAIN};
 HR.emailOf=emailOf;
 HR.createUser=async({phone,password})=>{const tmp=supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'hr_tmp'}});
  const{data,error}=await tmp.auth.signUp({email:emailOf(phone),password});if(error)throw new Error(error.message.includes('registered')?'Этот номер уже зарегистрирован':error.message);
