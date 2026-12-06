@@ -57,26 +57,27 @@ HR.register=p=>{HR.pages[p.id]=p};
 HR.go=h=>{if(location.hash===h)route();else location.hash=h};
 HR.refresh=()=>route();
 let unread=0;
-function navItems(){return NAV[HR.isAdmin?'admin':'employee']}
-function curDept(){const id=(location.hash.slice(2).split('/')[0]);return id==='dept'?(location.hash.slice(2).split('/')[1]||'hr'):'hr'}
-function renderShell(){const n=navItems(),seg0=(location.hash.slice(2).split('/')[0])||n[0][0],dep=curDept();
- const sec=i=>`<a href="#/${i[0]}" class="${seg0===i[0]?'on':''}" data-id="${i[0]}">${HR.icon(i[1],17)}<span>${esc(HR.t(i[2],i[3]))}</span>${i[0]==='notifications'&&unread?`<span class="cnt">${unread}</span>`:''}</a>`;
+function curDept(){const id=(location.hash.slice(2).split('/')[0]);if(id.startsWith('s-'))return'sales';return id==='dept'?(location.hash.slice(2).split('/')[1]||'hr'):'hr'}
+function navItems(dep){if((dep||'hr')==='sales')return HR.salesNav?HR.salesNav():[];return NAV[HR.isAdmin?'admin':'employee']}
+HR.curDept=curDept;
+const secItems=(dep,seg0)=>navItems(dep).map(i=>`<a href="#/${i[0]}" class="${seg0===i[0]?'on':''}" data-id="${i[0]}">${HR.icon(i[1],17)}<span>${esc(HR.t(i[2],i[3]))}</span>${i[0]==='notifications'&&unread?`<span class="cnt">${unread}</span>`:''}</a>`).join('');
+function renderShell(){const n=navItems('hr'),seg0=(location.hash.slice(2).split('/')[0])||n[0][0],dep=curDept();
  $('#root').innerHTML=`<div class="app"><header class="top"><div class="brand" id="brandBtn"><div class="logo-sm"></div><div><small>ALFAJR PREMIUM BRAND</small><b id="depTitle">${esc(DEPTS.find(d=>d[0]===dep)[3])}</b></div></div><div class="sp"></div>
  <button class="icon-btn" id="bellBtn" title="Уведомления">${HR.icon('bell')}${unread?`<span class="dot">${unread>99?'99+':unread}</span>`:''}</button>
  <button class="icon-btn" id="meBtn" title="Профиль"><span class="av" style="width:30px;height:30px;font-size:12px">${esc((HR.me.first_name||'?')[0])}</span></button></header>
- <nav class="secnav ${dep==='hr'?'':'hide'}" id="secnav">${n.map(sec).join('')}</nav>
+ <nav class="secnav ${dep==='hr'||dep==='sales'?'':'hide'}" id="secnav" data-dep="${dep}">${secItems(dep==='sales'?'sales':'hr',seg0)}</nav>
  <main class="main"><div id="page"></div></main></div>
- <nav class="tabs depbar">${DEPTS.map(d=>`<a href="${d[0]==='hr'?'#/'+n[0][0]:'#/dept/'+d[0]}" data-dep="${d[0]}" class="${dep===d[0]?'on':''}">${HR.icon(d[2])}<span>${esc(d[1])}</span></a>`).join('')}</nav>`;
+ <nav class="tabs depbar">${DEPTS.map(d=>`<a href="${d[0]==='hr'?'#/'+n[0][0]:d[0]==='sales'?'#/s-dashboard':'#/dept/'+d[0]}" data-dep="${d[0]}" class="${dep===d[0]?'on':''}">${HR.icon(d[2])}<span>${esc(d[1])}</span></a>`).join('')}</nav>`;
  $('#bellBtn').onclick=()=>HR.go('#/notifications');
  $('#meBtn').onclick=()=>{const s=HR.ui.sheet(`<div class="row" style="margin-bottom:14px">${HR.ui.av(HR.me,48)}<div><b>${esc(HR.name(HR.me))}</b><div class="small muted">${HR.isAdmin?'Администратор':esc(HR.me.position||'Сотрудник')}</div></div></div><div class="list"><a class="it" href="#/${HR.isAdmin?'settings':'profile'}"><div class="m"><b>${HR.isAdmin?'Настройки':'Профиль'}</b></div>${HR.icon('chevron',16)}</a>${HR.isAdmin?`<a class="it" href="#/profile"><div class="m"><b>Мой профиль</b></div>${HR.icon('chevron',16)}</a>`:''}</div><button class="btn block mt" id="chkUp">${HR.icon('refresh',16)} Проверить обновления</button><div class="small muted tc" style="margin-top:6px">Версия ${esc(window.HR_VERSION||'—')}</div><button class="btn block mt" id="lo2">${HR.icon('logout',16)} ${HR.t('logout','Выйти')}</button>`);s.el.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>s.close()));s.el.querySelector('#lo2').onclick=()=>{s.close();HR.logout()};s.el.querySelector('#chkUp').onclick=()=>{s.close();HR.checkUpdate(true)}};
  $('#brandBtn').onclick=()=>HR.go('#/'+n[0][0]);}
 HR.register({id:'dept',roles:['admin','employee'],render:async(el,ctx)=>{const d=DEPTS.find(x=>x[0]===ctx.params[0])||DEPTS[1];
  el.innerHTML=HR.ui.title({eyebrow:d[4].toUpperCase(),title:d[3],sub:'Отдел Alfajr Premium Brand'})+HR.ui.card(`<div class="empty" style="padding:56px 16px"><div class="logo-xl" style="margin:0 auto 18px;width:72px;height:72px"></div><b>Отдел в разработке</b><div>Разделы отдела «${esc(d[1])}» появятся здесь.</div></div>`)}});
-function setActive(id){const dep=curDept();document.querySelectorAll('.secnav a').forEach(a=>a.classList.toggle('on',a.dataset.id===id));document.querySelectorAll('.depbar a').forEach(a=>a.classList.toggle('on',a.dataset.dep===dep));const sn=$('#secnav');if(sn){sn.classList.toggle('hide',dep!=='hr');const on=sn.querySelector('a.on');if(on)on.scrollIntoView({inline:'center',block:'nearest'})}const dt=$('#depTitle');if(dt)dt.textContent=DEPTS.find(d=>d[0]===dep)[3]}
-async function route(){if(!HR.me)return;const h=location.hash.replace(/^#\/?/,''),[path,qs]=h.split('?'),segs=path.split('/').filter(Boolean),n=navItems();
+function setActive(id){const dep=curDept();document.querySelectorAll('.secnav a').forEach(a=>a.classList.toggle('on',a.dataset.id===id));document.querySelectorAll('.depbar a').forEach(a=>a.classList.toggle('on',a.dataset.dep===dep));const sn=$('#secnav');if(sn){if(sn.dataset.dep!==dep&&(dep==='hr'||dep==='sales')){sn.dataset.dep=dep;sn.innerHTML=secItems(dep,id)}sn.classList.toggle('hide',dep!=='hr'&&dep!=='sales');const on=sn.querySelector('a.on');if(on)on.scrollIntoView({inline:'center',block:'nearest'})}const dt=$('#depTitle');if(dt)dt.textContent=DEPTS.find(d=>d[0]===dep)[3]}
+async function route(){if(!HR.me)return;const h=location.hash.replace(/^#\/?/,''),[path,qs]=h.split('?'),segs=path.split('/').filter(Boolean),n=navItems('hr');
  let id=segs[0]||n[0][0];const page=HR.pages[id];const el=$('#page');if(!el)return;setActive(id);
  const allowed=page&&(page.roles||['admin','employee']).includes(HR.isAdmin?'admin':'employee');
- if(!page||!allowed){el.innerHTML=HR.ui.title({eyebrow:'HR DEPARTMENT',title:page?'Нет доступа':'Раздел готовится'})+HR.ui.card(HR.ui.empty(page?'Нет доступа':'Скоро здесь появится этот раздел','')); return}
+ if(!page||!allowed){el.innerHTML=HR.ui.title({eyebrow:curDept()==='sales'?'SALES DEPARTMENT':'HR DEPARTMENT',title:page?'Нет доступа':'Раздел готовится'})+HR.ui.card(HR.ui.empty(page?'Нет доступа':'Скоро здесь появится этот раздел','')); return}
  el.innerHTML=HR.ui.skeleton(6);window.scrollTo(0,0);
  const ctx={params:segs.slice(1),query:Object.fromEntries(new URLSearchParams(qs||'')),me:HR.me,isAdmin:HR.isAdmin};
  try{await page.render(el,ctx)}catch(e){console.error(e);el.innerHTML=HR.ui.card(HR.ui.empty('Ошибка загрузки',esc(e.message||e),'<button class="btn" onclick="HR.refresh()">Повторить</button>'))}}
@@ -97,6 +98,7 @@ async function afterLogin(){const{data:{user}}=await HR.db.auth.getUser();if(!us
  if(p.status!=='active'){await HR.db.auth.signOut();loginView('Аккаунт отключён администратором.');return}
  if(p.role==='camera'){await HR.db.auth.signOut();loginView('Это технический аккаунт камер.');return}
  HR.me=p;HR.uid=p.id;HR.isAdmin=p.role==='admin';HR._cache={};if(p.lang)HR.lang=p.lang;
+ if(HR.salesInit)await HR.salesInit();
  await loadUnread();renderShell();if(!location.hash||location.hash==='#/')location.hash='#/'+navItems()[0][0];else route();subscribe()}
 HR.logout=async()=>{await HR.db.auth.signOut();HR.me=null;HR.uid=null;location.hash='';loginView()};
 async function loadUnread(){const{count}=await HR.db.from('hr_notifications').select('id',{count:'exact',head:true}).eq('user_id',HR.uid).is('read_at',null);unread=count||0}

@@ -1,9 +1,10 @@
 {
- "version": "1.2.3",
- "date": "2026-11-29",
- "notes": "Вход по номеру с +998 и без",
+ "version": "1.3.0",
+ "date": "2026-12-06",
+ "notes": "Новый отдел: Продажи (Sales Department)",
  "files": [
   "css/app.css",
+  "css/sales.css",
   "js/config.js",
   "js/core.js",
   "js/ui.js",
@@ -13,6 +14,11 @@
   "js/m-regulations.js",
   "js/m-kpi.js",
   "js/m-penalties.js",
-  "js/m-cameras.js"
+  "js/m-cameras.js",
+  "js/s-core.js",
+  "js/s-pages.js",
+  "js/s-pages2.js",
+  "js/s-payroll.js",
+  "js/s-admin.js"
  ]
 }
