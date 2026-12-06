@@ -10,7 +10,9 @@
 //   POST {action:"health"}                  — CEO или cron: проверка, Disconnected/восстановление
 //   POST {action:"test", chat_id}           — CEO: тестовое сообщение в группу
 //   POST {action:"disconnect"}              — CEO: удалить webhook
+//   Фото в разрешённой группе дополнительно передаётся в функцию inv-reports (учёт и остатки)
 import { createClient, SupabaseClient } from "jsr:@supabase/supabase-js@2";
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -113,6 +115,15 @@ Deno.serve(async (req) => {
     if (!upd) return json({ ok: true });
     const m = upd.message || upd.edited_message || upd.channel_post || upd.edited_channel_post;
     if (!m || !m.chat) return json({ ok: true });
+    // Учёт и остатки: фото десятидневных отчётов передаются в inv-reports (в фоне, учёт продаж не затрагивается)
+    if ((Array.isArray(m.photo) && m.photo.length) || /^image\//.test(m.document?.mime_type || "")) {
+      const invKey = await secret("inv_internal_key");
+      if (invKey) {
+        const job = fetch(`${URL_}/functions/v1/inv-reports`, { method: "POST", headers: { "Content-Type": "application/json", "x-inv-key": invKey }, body: JSON.stringify({ message: m }) })
+          .catch((e) => log("error", "inv-reports недоступна: " + (e as Error).message, { message_id: m.message_id }));
+        try { EdgeRuntime.waitUntil(job); } catch (_) { await job; }
+      }
+    }
     const text = m.text ?? m.caption ?? "";
     const { data, error } = await admin.rpc("sl_tg_ingest", {
       p: {
