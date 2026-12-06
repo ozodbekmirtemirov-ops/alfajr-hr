@@ -215,7 +215,7 @@
         const st = await INV.fn({ action: "status" });
         box.innerHTML = `<div class="list"><div class="row"><span class="badge ${st.telegram?.status === "connected" ? "ok" : "bad"}"><span class="dot"></span>${st.telegram?.status === "connected" ? "Подключён" : "Не подключён"}</span><span>${st.telegram?.config?.bot_username ? "@" + esc(st.telegram.config.bot_username) : ""}</span></div>
           <div>Группы, из которых бот принимает отчёты: ${(st.groups || []).filter((g) => g.active).map((g) => `<b>${esc(g.title || g.chat_id)}</b>`).join(", ") || "нет"}</div>
-          <div class="row"><span class="badge ${st.ai ? "ok" : "warn"}"><span class="dot"></span>Распознавание фото</span><span>${st.ai ? "включено (" + esc(st.model) + ")" : "нужен ключ ANTHROPIC_API_KEY в секретах Supabase — до этого фото сохраняются и ждут"}</span></div>
+          <div class="row"><span class="badge ${st.ai ? "ok" : "warn"}"><span class="dot"></span>Распознавание фото</span><span>${st.ai ? "включено (" + esc(st.model) + ")" : "нужен ключ GEMINI_API_KEY (бесплатно) или ANTHROPIC_API_KEY в секретах Supabase — до этого фото сохраняются и ждут"}</span></div>
           <div class="small muted">Бот общий с отделом продаж. Токен, группы и проверка связи настраиваются в приложении Alfajr → Продажи → Интеграции. Токены хранятся только на сервере.</div></div>`;
       } catch (e) { box.innerHTML = `<span class="bad">${esc(e.message)}</span> — функция inv-reports не отвечает.`; }
       const ab = el.querySelector("#alfs");

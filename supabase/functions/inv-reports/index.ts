@@ -7,6 +7,8 @@
 //   POST  JWT администратора   {action:"upload", path, caption} — отчёт загружен вручную с сайта (фото уже в Storage)
 //   POST  JWT администратора   {action:"status"}         — есть ли ключ ИИ, состояние бота
 //
+// Распознавание: ANTHROPIC_API_KEY (Claude), иначе GEMINI_API_KEY (бесплатный Google AI Studio).
+//
 // Принципы: ничего не придумывать. Сомнительное число/название → ячейка помечается и ждёт подтверждения.
 // Повторно присланное то же фото → «дубликат», данные второй раз не добавляются.
 // Новое фото за период, у которого уже есть отчёт → новая версия, заменяет старую только после подтверждения администратора.
@@ -97,9 +99,50 @@ const PROMPT = `Ты распознаёшь фотографию бумажно�
 }
 Если продажи и подарки не разделены — пиши количество в "qty_total", а qty_sold и qty_gift = null.`;
 
-async function callClaude(imgB64: string, mt: string, caption: string | null, productNames: string[]) {
-  const key = Deno.env.get("ANTHROPIC_API_KEY");
-  if (!key) return { notConfigured: true } as const;
+// Gemini (бесплатный лимит Google AI Studio): модель выбирается из списка доступных ключу
+async function geminiModels(key: string): Promise<string[]> {
+  const pref = Deno.env.get("GEMINI_MODEL");
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${key}`);
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(`Gemini: ${j?.error?.message || r.status}`);
+  const ver = (n: string) => { const m = n.match(/gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
+  const list = (j.models || [])
+    .filter((m: any) => (m.supportedGenerationMethods || []).includes("generateContent"))
+    .map((m: any) => String(m.name).replace(/^models\//, ""))
+    .filter((n: string) => /^gemini-[\d.]+-flash/.test(n) && !/image|tts|audio|live|lite|thinking|exp/.test(n))
+    .sort((a: string, b: string) => (ver(b) - ver(a)) || (/preview/.test(a) ? 1 : 0) - (/preview/.test(b) ? 1 : 0));
+  return [...new Set([...(pref ? [pref] : []), ...list])].slice(0, 4);
+}
+async function callGemini(key: string, imgB64: string, mt: string, prompt: string) {
+  let lastErr = "";
+  for (const model of await geminiModels(key)) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ inline_data: { mime_type: mt, data: imgB64 } }, { text: prompt }] }],
+        generationConfig: { temperature: 0, responseMimeType: "application/json", maxOutputTokens: 8000 },
+      }),
+    });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) { lastErr = `Gemini ${model}: ${j?.error?.message || r.status}`; if ([404, 429, 400, 503].includes(r.status)) continue; throw new Error(lastErr); }
+    const text = (j?.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || "").join("");
+    const m = text.match(/\{[\s\S]*\}/);
+    if (!m) { lastErr = `Gemini ${model}: ответ не в формате JSON`; continue; }
+    return { model, data: JSON.parse(m[0]) } as const;
+  }
+  throw new Error(lastErr || "Gemini: нет доступной модели");
+}
+
+async function callAI(imgB64: string, mt: string, caption: string | null, productNames: string[]) {
+  const prompt = PROMPT + `\n\nТовары в каталоге: ${productNames.join(", ")}.` + (caption ? `\nПодпись к фото: «${caption}».` : "");
+  if (Deno.env.get("ANTHROPIC_API_KEY")) return await callClaude(imgB64, mt, prompt);
+  const g = Deno.env.get("GEMINI_API_KEY");
+  if (g) return await callGemini(g, imgB64, mt, prompt);
+  return { notConfigured: true } as const;
+}
+
+async function callClaude(imgB64: string, mt: string, prompt: string) {
+  const key = Deno.env.get("ANTHROPIC_API_KEY")!;
   let lastErr = "";
   for (const model of MODELS) {
     const r = await fetch("https://api.anthropic.com/v1/messages", {
@@ -109,7 +152,7 @@ async function callClaude(imgB64: string, mt: string, caption: string | null, pr
         model, max_tokens: 4000, temperature: 0,
         messages: [{ role: "user", content: [
           { type: "image", source: { type: "base64", media_type: mt, data: imgB64 } },
-          { type: "text", text: PROMPT + `\n\nТовары в каталоге: ${productNames.join(", ")}.` + (caption ? `\nПодпись к фото: «${caption}».` : "") },
+          { type: "text", text: prompt },
         ] }],
       }),
     });
@@ -136,9 +179,9 @@ async function recognize(reportId: string) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const { data: products } = await admin.from("inv_products").select("id,name,price,archived");
   const { data: aliases } = await admin.from("inv_product_aliases").select("product_id,alias_norm");
-  const ai = await callClaude(b64(bytes), mediaType(rep.photo_path.split(".").pop() || "jpg"), rep.caption, (products || []).filter((p) => !p.archived).map((p) => p.name));
+  const ai = await callAI(b64(bytes), mediaType(rep.photo_path.split(".").pop() || "jpg"), rep.caption, (products || []).filter((p) => !p.archived).map((p) => p.name));
   if ("notConfigured" in ai) {
-    await admin.from("inv_reports").update({ status: "awaiting_ai", errors: "Не задан ключ ANTHROPIC_API_KEY — распознавание ждёт ключа. Строки можно внести вручную." }).eq("id", reportId);
+    await admin.from("inv_reports").update({ status: "awaiting_ai", errors: "Не задан ключ ИИ (GEMINI_API_KEY или ANTHROPIC_API_KEY) — распознавание ждёт ключа. Строки можно внести вручную." }).eq("id", reportId);
     return { status: "awaiting_ai" };
   }
   const d = ai.data || {};
@@ -307,7 +350,8 @@ Deno.serve(async (req) => {
     if (body.action === "status") {
       const { data: st } = await admin.from("sl_integrations").select("status,config,last_event_at,last_error").eq("key", "telegram").maybeSingle();
       const { data: groups } = await admin.from("sl_telegram_groups").select("chat_id,title,active");
-      return json({ ok: true, data: { ai: Boolean(Deno.env.get("ANTHROPIC_API_KEY")), model: MODELS[0], telegram: st, groups } });
+      const hasC = Boolean(Deno.env.get("ANTHROPIC_API_KEY")), hasG = Boolean(Deno.env.get("GEMINI_API_KEY"));
+      return json({ ok: true, data: { ai: hasC || hasG, model: hasC ? MODELS[0] : hasG ? "Gemini (Google)" : null, telegram: st, groups } });
     }
     if (body.action === "recognize") {
       const r = await recognize(String(body.report_id));
