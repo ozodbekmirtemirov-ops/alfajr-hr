@@ -113,12 +113,12 @@
   async function payMini(box) {
     try {
       var p = await SL.rpc('sl_payroll_preview', { p_emp: HR.uid, p_period: HR.ym() });
-      if (!p || p.status === 'pending') { box.innerHTML = U.card(U.empty('Зарплатные условия ещё не настроены', 'CEO настроит фикс и процентные диапазоны.'), { title: 'Мой заработок за ' + SL.ymLabel(HR.ym()) }); return; }
+      if (!p || p.status === 'pending') { box.innerHTML = U.card(U.empty('Зарплатные условия ещё не настроены', 'CEO настроит процентные диапазоны комиссии.'), { title: 'Мой заработок за ' + SL.ymLabel(HR.ym()) }); return; }
       var c = p.currency;
       box.innerHTML = U.card('<div class="grid g4 mini">' +
-        U.stat('Фиксированный оклад', SL.money(p.fixed_salary, c)) + U.stat('Комиссия (' + SL.pct(+p.rate) + ')', SL.money(p.commission, c)) +
+        U.stat('Оклад (в HR)', SL.money(HR.me.salary || 0, 'USD')) + U.stat('Комиссия (' + SL.pct(+p.rate) + ')', SL.money(p.commission, c)) +
         U.stat('Бонусы', '<span class="pos">' + SL.money(p.bonuses, c) + '</span>') + U.stat('Штрафы', '<span class="neg">' + SL.money(p.penalties, c) + '</span>') +
-        '</div><div class="row wrap mt" style="justify-content:space-between"><div><div class="small muted">Мой общий заработок</div><div class="bignum">' + SL.money(p.earned, c) + '</div></div>' +
+        '</div><div class="row wrap mt" style="justify-content:space-between"><div><div class="small muted">Заработок по продажам (без оклада)</div><div class="bignum">' + SL.money(p.earned, c) + '</div></div>' +
         (p.to_next_tier != null ? '<div class="small">До следующего уровня (' + SL.pct(+p.next_tier_rate) + '): <b>' + SL.money(p.to_next_tier, c) + '</b> Net Sales</div>' : '<div class="small muted">Максимальный уровень комиссии</div>') +
         '<a class="btn sm" href="#/s-payroll">Подробнее</a></div>', { title: 'Мой заработок за ' + SL.ymLabel(HR.ym()) + ' (предварительно)' });
     } catch (e) { box.innerHTML = ''; }

@@ -787,7 +787,8 @@ declare rid uuid; t jsonb; i int := 0; n int; prev_max numeric; mn numeric; mx n
     prev_max := mx;
   end loop;
   insert into sl_salary_rules(employee_id, effective_from, fixed_salary, currency, reason)
-  values (p_emp, p_from, coalesce(p_fixed,0), upper(p_currency), p_reason) returning id into rid;
+  -- фиксированный оклад начисляется в HR → Зарплата; в отделе продаж он всегда 0, чтобы не выплатить дважды
+  values (p_emp, p_from, 0, upper(p_currency), p_reason) returning id into rid;
   insert into sl_salary_tiers(rule_id, min_amount, max_amount, rate)
   select rid, (value->>'min')::numeric, nullif(value->>'max','')::numeric, (value->>'rate')::numeric from jsonb_array_elements(p_tiers);
   perform sl_notify(p_emp, 'Обновлены условия оплаты', 'Новые условия действуют с '||to_char(p_from,'DD.MM.YYYY'), '#/s-payroll');

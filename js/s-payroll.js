@@ -24,7 +24,7 @@
     var teams = await SL.teams();
     b.innerHTML = '<div class="card"><div class="row wrap" style="gap:10px">' + monthPicker('pM') + '<select class="inp" id="pTm" style="width:auto"><option value="">Все команды</option>' + teams.map(function (t) { return '<option value="' + t.id + '">' + esc(t.name) + '</option>'; }).join('') + '</select>' +
       '<button class="btn primary" id="pCalc">' + HR.icon('refresh', 16) + ' Рассчитать</button><button class="btn" id="pExp">' + HR.icon('download', 16) + ' Экспорт</button></div>' +
-      '<p class="small muted" style="margin:8px 0 0">Формула: Net Sales = Gross − Refunds · Commission = Net × достигнутый % (WHOLE — на всю сумму) · Earned = Fixed + Commission + Bonuses − Penalties · Remaining = Earned − Advances − Paid. Утверждённые месяцы не пересчитываются.</p></div><div id="pT" class="card mt"></div>';
+      '<p class="small muted" style="margin:8px 0 0">Формула: Net Sales = Gross − Refunds · Commission = Net × достигнутый % (WHOLE — на всю сумму) · Начислено = Commission + Bonuses − Penalties · К выплате = Начислено − Advances − Paid. Фиксированный оклад начисляется отдельно в HR → Зарплата. Утверждённые месяцы не пересчитываются.</p></div><div id="pT" class="card mt"></div>';
     var load = async function () {
       var box = b.querySelector('#pT'); box.innerHTML = U.skeleton(5);
       var r = await HR.db.from('sl_payroll_calcs').select('*').eq('period', period); if (r.error) throw r.error;
@@ -36,7 +36,7 @@
       var tot = {}; rows.forEach(function (x) { var t = tot[x.currency] || (tot[x.currency] = { earned: 0, remaining: 0, paid: 0 }); t.earned += +x.earned; t.remaining += +x.remaining; t.paid += +x.paid; });
       U.table(box, {
         rows: rows, columns: [
-          { label: 'Сотрудник', key: 'name' }, { label: 'Fixed', key: 'fixed_salary', render: function (x) { return SL.money(x.fixed_salary, x.currency); } },
+          { label: 'Сотрудник', key: 'name' },
           { label: 'Gross', key: 'gross_sales', render: function (x) { return SL.money(x.gross_sales, x.currency); } }, { label: 'Refunds', key: 'refunds', render: function (x) { return +x.refunds ? '<span class="neg">' + SL.money(x.refunds, x.currency) + '</span>' : '—'; } },
           { label: 'Net', key: 'net_sales', render: function (x) { return SL.money(x.net_sales, x.currency); } }, { label: '%', key: 'rate', render: function (x) { return SL.pct(+x.rate); } },
           { label: 'Комиссия', key: 'commission', render: function (x) { return SL.money(x.commission, x.currency); } }, { label: 'Бонусы', key: 'bonuses', render: function (x) { return +x.bonuses ? '<span class="pos">+' + SL.money(x.bonuses, x.currency) + '</span>' : '—'; } },
@@ -53,8 +53,8 @@
     b.querySelector('#pTm').onchange = load;
     b.querySelector('#pCalc').onclick = async function () { var btn = this; btn.disabled = true; try { var n = await SL.rpc('sl_payroll_calculate', { p_period: period, p_emp: null }); U.toast('Рассчитано: ' + n, 'ok'); await load(); } catch (e) { SL.fail(e); } btn.disabled = false; };
     b.querySelector('#pExp').onclick = function () {
-      SL.exportMenu('payroll_' + period, ['Сотрудник', 'Период', 'Валюта', 'Fixed', 'Gross', 'Refunds', 'Net', 'Rate %', 'Commission', 'Bonuses', 'Penalties', 'Earned', 'Advances', 'Paid', 'Remaining', 'Status', 'Approved at'], function () {
-        return (b._rows || []).map(function (x) { return [x.name, x.period, x.currency, x.fixed_salary, x.gross_sales, x.refunds, x.net_sales, x.rate, x.commission, x.bonuses, x.penalties, x.earned, x.advances, x.paid, x.remaining, x.status, x.approved_at || '']; });
+      SL.exportMenu('payroll_' + period, ['Сотрудник', 'Период', 'Валюта', 'Gross', 'Refunds', 'Net', 'Rate %', 'Commission', 'Bonuses', 'Penalties', 'Earned', 'Advances', 'Paid', 'Remaining', 'Status', 'Approved at'], function () {
+        return (b._rows || []).map(function (x) { return [x.name, x.period, x.currency, x.gross_sales, x.refunds, x.net_sales, x.rate, x.commission, x.bonuses, x.penalties, x.earned, x.advances, x.paid, x.remaining, x.status, x.approved_at || '']; });
       });
     };
     await load();
@@ -62,9 +62,9 @@
   SL.calcBreakdown = function (x) {
     var c = x.currency, row = function (l, v, cls) { return '<div class="it"><div class="m"><span>' + l + '</span></div><b class="' + (cls || '') + '">' + v + '</b></div>'; };
     var d = x.details || {};
-    return '<div class="list">' + row('Fixed Salary', SL.money(x.fixed_salary, c)) + row('Gross Sales', SL.money(x.gross_sales, c)) + row('Refunds', '−' + SL.money(x.refunds, c), 'neg') + row('Net Sales', SL.money(x.net_sales, c)) +
+    return '<div class="list">' + (+x.fixed_salary ? row('Fixed Salary', SL.money(x.fixed_salary, c)) : '') + row('Gross Sales', SL.money(x.gross_sales, c)) + row('Refunds', '−' + SL.money(x.refunds, c), 'neg') + row('Net Sales', SL.money(x.net_sales, c)) +
       row('Достигнутый процент (WHOLE)', SL.pct(+x.rate)) + row('Commission = Net × %', SL.money(x.commission, c)) + row('Bonuses', '+' + SL.money(x.bonuses, c), 'pos') + row('Penalties', '−' + SL.money(x.penalties, c), 'neg') +
-      row('<b>Earned Salary</b>', SL.money(x.earned, c)) + (+x.carry_in ? row('Перенос с прошлого месяца', SL.money(x.carry_in, c), 'neg') : '') + row('Advances', '−' + SL.money(x.advances, c)) + row('Previously Paid', '−' + SL.money(x.paid, c)) +
+      row('<b>Начислено по продажам</b>', SL.money(x.earned, c)) + (+x.carry_in ? row('Перенос с прошлого месяца', SL.money(x.carry_in, c), 'neg') : '') + row('Advances', '−' + SL.money(x.advances, c)) + row('Previously Paid', '−' + SL.money(x.paid, c)) +
       row('<b>Remaining Payable</b>', +x.remaining < 0 ? 'Задолженность ' + SL.money(-x.remaining, c) : SL.money(x.remaining, c), +x.remaining < 0 ? 'neg' : '') + '</div>' +
       (d.tiers && d.tiers.length ? '<p class="small muted">Диапазоны: ' + d.tiers.map(function (t) { return SL.money(t.min, c) + (t.max != null ? '–' + SL.money(t.max, c) : '+') + ' → ' + t.rate + '%'; }).join(' · ') + ' (нижняя граница включительно, верхняя — нет)</p>' : '') +
       (x.warnings && x.warnings.length ? '<div class="card warnbox">' + x.warnings.map(function (w) { return '<div class="small">⚠ ' + esc(w) + '</div>'; }).join('') + '</div>' : '');
@@ -94,12 +94,11 @@
     if (r.error) throw r.error;
     var cur = {}, next = {}, ym1 = HR.ym() + '-01';
     r.data.forEach(function (x) { if (x.effective_from <= ym1) { if (!cur[x.employee_id]) cur[x.employee_id] = x; } else if (!next[x.employee_id]) next[x.employee_id] = x; });
-    b.innerHTML = '<div class="card"><p class="small muted" style="margin-top:0">У каждого сотрудника свои фикс и процентные диапазоны. Новые условия действуют с 1-го числа выбранного месяца и не меняют прошлые расчёты.</p><div id="rT"></div></div>';
+    b.innerHTML = '<div class="card"><p class="small muted" style="margin-top:0">У каждого сотрудника свои процентные диапазоны. Фиксированный оклад задаётся в HR → Сотрудники и начисляется в HR → Зарплата. Новые условия действуют с 1-го числа выбранного месяца и не меняют прошлые расчёты.</p><div id="rT"></div></div>';
     var tierTxt = function (x) { return (x.sl_salary_tiers || []).sort(function (a, c) { return a.min_amount - c.min_amount; }).map(function (t) { return SL.money(t.min_amount, x.currency) + (t.max_amount != null ? '–' + SL.money(t.max_amount, x.currency) : '+') + ': ' + (+t.rate) + '%'; }).join(' · '); };
     U.table(b.querySelector('#rT'), {
       rows: ms.map(function (m) { return { id: m.employee_id, name: HR.name(m.p), role: m.sales_role === 'rop' ? 'РОП' : 'Оператор', r: cur[m.employee_id], n: next[m.employee_id] }; }),
-      columns: [{ label: 'Сотрудник', key: 'name' }, { label: 'Роль', key: 'role' }, { label: 'Фикс', key: 'r', render: function (x) { return x.r ? SL.money(x.r.fixed_salary, x.r.currency) : '<span class="muted">не задано</span>'; }, sort: function (x) { return x.r ? +x.r.fixed_salary : -1; } },
-        { label: 'Процентные диапазоны (WHOLE)', key: 'r', render: function (x) { return x.r ? '<span class="small">' + esc(tierTxt(x.r)) + '</span>' : '—'; }, sort: function () { return 0; } },
+      columns: [{ label: 'Сотрудник', key: 'name' }, { label: 'Роль', key: 'role' },         { label: 'Процентные диапазоны (WHOLE)', key: 'r', render: function (x) { return x.r ? '<span class="small">' + esc(tierTxt(x.r)) + '</span>' : '—'; }, sort: function () { return 0; } },
         { label: 'Действует с', key: 'r', render: function (x) { return x.r ? HR.fmt.date(x.r.effective_from) : '—'; }, sort: function (x) { return x.r ? x.r.effective_from : ''; } },
         { label: 'Запланировано', key: 'n', render: function (x) { return x.n ? 'с ' + HR.fmt.date(x.n.effective_from) : '—'; }, sort: function () { return 0; } },
         { label: '', key: 'id', render: function () { return '<span class="btn sm">Настроить</span>'; }, sort: function () { return 0; } }],
@@ -111,7 +110,7 @@
     var months = []; for (var i = -1; i <= 6; i++) months.push(SL.ymShift(HR.ym(), i));
     var s = U.sheet('<h2>Условия оплаты · ' + esc(name) + '</h2><p class="small muted">Комиссия WHOLE: достигнутый процент применяется ко всей сумме Net Sales. Диапазон [от; до): нижняя граница включительно, верхняя — нет. Пример: при Net ровно $2 000 действует диапазон «$2 000–$4 000».</p>' +
       '<div class="grid g3"><label class="field"><span>Действует с</span><select class="inp" id="eF">' + months.map(function (m) { return '<option value="' + m + '-01" ' + (m === HR.ym() ? 'selected' : '') + '>' + SL.ymLabel(m) + '</option>'; }).join('') + '</select></label>' +
-      '<label class="field"><span>Фиксированный оклад</span><input class="inp" id="eX" type="number" step="0.01" min="0" value="' + (base ? +base.fixed_salary : 0) + '"></label>' +
+      '<input type="hidden" id="eX" value="0">' +
       '<label class="field"><span>Валюта</span><select class="inp" id="eC">' + SL.currencies().map(function (c) { return '<option ' + ((base ? base.currency : SL.baseCur()) === c ? 'selected' : '') + '>' + c + '</option>'; }).join('') + '</select></label></div>' +
       '<h3>Диапазоны Net Sales</h3><div id="eT"></div><button class="btn sm" id="eAdd">' + HR.icon('plus', 14) + ' Добавить диапазон</button><div id="eErr" class="small neg mt"></div>' +
       '<label class="field mt"><span>Причина изменения</span><input class="inp" id="eR" placeholder="например: повышение с января"></label>' +
@@ -137,7 +136,7 @@
       el.querySelector('#eErr').textContent = err; el.querySelector('[data-s]').disabled = !!err;
       // пример расчёта
       var c = el.querySelector('#eC').value, fx = +el.querySelector('#eX').value || 0, ex = [1500, 2000, 3000, 4500, 5000];
-      if (!err) el.querySelector('#ePrev').innerHTML = '<b class="small">Проверка на примерах</b><div class="small">' + ex.map(function (n) { var t = tiers.find(function (t) { return n >= +t.min && (t.max === '' || n < +t.max); }) || tiers[0]; return 'Net ' + SL.money(n, c) + ' → ' + t.rate + '% → комиссия ' + SL.money(Math.round(n * t.rate) / 100, c) + ', итого с фиксом ' + SL.money(fx + Math.round(n * t.rate) / 100, c); }).join('<br>') + '</div>';
+      if (!err) el.querySelector('#ePrev').innerHTML = '<b class="small">Проверка на примерах (только комиссия, оклад — в HR)</b><div class="small">' + ex.map(function (n) { var t = tiers.find(function (t) { return n >= +t.min && (t.max === '' || n < +t.max); }) || tiers[0]; return 'Net ' + SL.money(n, c) + ' → ' + t.rate + '% → комиссия ' + SL.money(Math.round(n * t.rate) / 100, c); }).join('<br>') + '</div>';
       return !err;
     };
     el.querySelector('#eAdd').onclick = function () { var last = tiers[tiers.length - 1]; last.max = (+last.min || 0) + 2000; tiers.push({ min: last.max, max: '', rate: last.rate }); draw(); };
@@ -205,8 +204,7 @@
     b.innerHTML = '<div class="card" id="hT"></div>';
     U.table(b.querySelector('#hT'), {
       rows: r.data, exportName: 'salary_history', columns: [{ label: 'Изменено', key: 'created_at', render: function (x) { return HR.fmt.dt(x.created_at); } }, { label: 'Сотрудник', key: 'employee_id', render: function (x) { return esc(SL.name(ppl, x.employee_id)); }, text: function (x) { return SL.name(ppl, x.employee_id); } },
-        { label: 'Действует с', key: 'effective_from', render: function (x) { return HR.fmt.date(x.effective_from); } }, { label: 'Старый фикс', key: 'old_fixed', render: function (x) { return x.old_fixed == null ? '—' : SL.money(x.old_fixed, x.currency); } }, { label: 'Новый фикс', key: 'new_fixed', render: function (x) { return SL.money(x.new_fixed, x.currency); } },
-        { label: 'Старые %', key: 'old_tiers', render: function (x) { return '<span class="small">' + esc(tt(x.old_tiers, x.currency)) + '</span>'; }, text: function (x) { return tt(x.old_tiers, x.currency); } }, { label: 'Новые %', key: 'new_tiers', render: function (x) { return '<span class="small">' + esc(tt(x.new_tiers, x.currency)) + '</span>'; }, text: function (x) { return tt(x.new_tiers, x.currency); } },
+        { label: 'Действует с', key: 'effective_from', render: function (x) { return HR.fmt.date(x.effective_from); } }, { label: 'Старые %', key: 'old_tiers', render: function (x) { return '<span class="small">' + esc(tt(x.old_tiers, x.currency)) + '</span>'; }, text: function (x) { return tt(x.old_tiers, x.currency); } }, { label: 'Новые %', key: 'new_tiers', render: function (x) { return '<span class="small">' + esc(tt(x.new_tiers, x.currency)) + '</span>'; }, text: function (x) { return tt(x.new_tiers, x.currency); } },
         { label: 'Кто изменил', key: 'created_by', render: function (x) { return esc(x.created_by === HR.uid ? HR.name(HR.me) : SL.name(ppl, x.created_by)); } }, { label: 'Причина', key: 'reason' }],
       empty: 'Изменений ещё не было'
     });
@@ -224,12 +222,12 @@
     var saved = calcs.find(function (c) { return c.period === HR.ym(); });
     var p = saved && (saved.status === 'approved' || saved.status === 'paid') ? saved : cur;
     var html = '';
-    if (!p || p.status === 'pending') html += U.card(U.empty('Условия оплаты ещё не настроены', 'CEO настроит фикс и процентные диапазоны.'));
+    if (!p || p.status === 'pending') html += U.card(U.empty('Условия оплаты ещё не настроены', 'CEO настроит процентные диапазоны комиссии.'));
     else {
       var c = p.currency;
-      html += '<div class="grid g4">' + U.stat('Fixed Salary', SL.money(p.fixed_salary, c)) + U.stat('Gross Sales', SL.money(p.gross_sales, c)) + U.stat('Refunds', '<span class="neg">' + SL.money(p.refunds, c) + '</span>') + U.stat('Net Sales', SL.money(p.net_sales, c)) +
+      html += '<div class="grid g4">' + U.stat('Fixed Salary', SL.money(HR.me.salary || 0, 'USD'), 'начисляется в HR → Зарплата') + U.stat('Gross Sales', SL.money(p.gross_sales, c)) + U.stat('Refunds', '<span class="neg">' + SL.money(p.refunds, c) + '</span>') + U.stat('Net Sales', SL.money(p.net_sales, c)) +
         U.stat('Current Commission Rate', SL.pct(+p.rate)) + U.stat('Commission Amount', SL.money(p.commission, c)) + U.stat('Bonuses', '<span class="pos">' + SL.money(p.bonuses, c) + '</span>') + U.stat('Penalties', '<span class="neg">' + SL.money(p.penalties, c) + '</span>') +
-        U.stat('Advances', SL.money(p.advances, c)) + U.stat('Total Earned', '<b>' + SL.money(p.earned, c) + '</b>') + U.stat('Remaining Payable', +p.remaining < 0 ? '<span class="neg">Долг ' + SL.money(-p.remaining, c) + '</span>' : SL.money(p.remaining, c)) +
+        U.stat('Advances', SL.money(p.advances, c)) + U.stat('Total Earned (продажи)', '<b>' + SL.money(p.earned, c) + '</b>', 'без оклада') + U.stat('Remaining Payable', +p.remaining < 0 ? '<span class="neg">Долг ' + SL.money(-p.remaining, c) + '</span>' : SL.money(p.remaining, c)) +
         U.stat('Payment Status', saved ? (ST[saved.status] || [saved.status])[0] : 'Pending') + '</div>' +
         U.card(p.to_next_tier != null ? '<div class="row" style="justify-content:space-between"><span>До следующего уровня комиссии <b>' + SL.pct(+p.next_tier_rate) + '</b> осталось</span><b class="bignum">' + SL.money(p.to_next_tier, c) + '</b></div>' + U.prog(+p.next_tier_min ? (+p.net_sales) / (+p.next_tier_min) * 100 : 0) + '<p class="small muted">Процент применяется ко всей сумме Net Sales (WHOLE). Подарки Hadya в расчёт не входят.</p>' : '<b>Вы на максимальном уровне комиссии</b>', { title: 'Distance to Next Commission Tier · ' + SL.ymLabel(HR.ym()), cls: 'mt' }) +
         U.card(SL.calcBreakdown(Object.assign({ details: p }, p)), { title: 'Как посчитано', cls: 'mt' });
