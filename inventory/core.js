@@ -223,13 +223,25 @@
     };
   }
 
+  // вошли, но без прав: сессию не сбрасываем (она общая с приложением Alfajr), предлагаем войти другим аккаунтом
+  async function noAccessView(session) {
+    const { data: prof } = await db.from("hr_profiles").select("first_name,last_name,phone").eq("id", session.user.id).maybeSingle();
+    const who = prof ? `${prof.first_name || ""} ${prof.last_name || ""}`.trim() + (prof.phone ? " · " + prof.phone : "") : session.user.email;
+    document.getElementById("app").innerHTML = `<div class="login"><div class="card"><div class="mark" style="width:52px;height:52px;font-size:24px;border-radius:15px">A</div>
+      <h1>Нет доступа к учёту</h1><p class="muted">Вы вошли как <b>${esc(who)}</b>. Учёт доступен администраторам Alfajr и сотрудникам, которым администратор выдал доступ.</p>
+      <div class="grid" style="margin-top:16px"><button class="btn pri" id="other" style="min-height:48px">Войти другим аккаунтом</button><a class="btn" href="../">← Приложение Alfajr</a></div>
+      <p class="small muted" style="margin-top:12px">Выход из этого аккаунта также выполнит выход из приложения Alfajr в этом браузере.</p></div></div>`;
+    document.getElementById("other").onclick = async () => { await db.auth.signOut(); loginView(); };
+  }
+
   INV.start = async function () {
     const boot = document.getElementById("boot");
     try {
       const { data: { session } } = await db.auth.getSession();
       if (!session) { boot.classList.add("hide"); return loginView(); }
-      const { data: role } = await db.rpc("inv_role");
-      if (!role) { boot.classList.add("hide"); await db.auth.signOut(); return loginView("Нет доступа к учёту. Обратитесь к администратору."); }
+      const { data: role, error: roleErr } = await db.rpc("inv_role");
+      if (roleErr) throw roleErr;
+      if (!role) { boot.classList.add("hide"); return noAccessView(session); }
       INV.state.role = role;
       const { data: prof } = await db.from("hr_profiles").select("first_name,last_name").eq("id", session.user.id).maybeSingle();
       INV.state.me = { id: session.user.id, name: prof ? `${prof.first_name || ""} ${prof.last_name || ""}`.trim() : session.user.email };
