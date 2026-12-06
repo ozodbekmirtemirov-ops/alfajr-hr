@@ -131,8 +131,10 @@ Deno.serve(async (req) => {
     try {
       const st = (data as any)?.status;
       if (st === "invalid" || st === "unknown_operator") {
-        const why = st === "invalid" ? ((data as any).errors || []).join("\n• ") : "оператор не найден в системе";
-        await tg("sendMessage", { chat_id: m.chat.id, reply_to_message_id: m.message_id, text: `⚠️ Не учтено\n• ${why}\nИсправьте и отправьте сообщение заново.` });
+        const text = st === "invalid"
+          ? `⚠️ Hisobga olinmadi / Не учтено\n• ${((data as any).errors || []).join("\n• ")}\nXabarni tahrirlang yoki qayta yuboring. / Исправьте сообщение или отправьте заново.`
+          : `⏳ Sotuvchi «${(data as any).seller || ""}» tizimda topilmadi. Rahbar bog‘lagach, sotuv avtomatik hisobga olinadi. / Продавец не найден — учтётся автоматически после привязки.`;
+        await tg("sendMessage", { chat_id: m.chat.id, reply_to_message_id: m.message_id, text });
       }
     } catch (_) { /* ответ в чат не обязателен */ }
     return json({ ok: true });

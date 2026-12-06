@@ -136,7 +136,10 @@
         '<div class="grid g2 mt">' + U.card('<div id="r1"></div>', { title: 'Выручка по дням' }) + U.card('<div id="r2"></div>', { title: 'Возвраты по дням' }) + '</div>' +
         U.card('<div id="r3"></div>', { title: 'Сравнение месяцев, ' + r.cur, cls: 'mt' }) +
         '<div class="grid g2 mt">' + U.card('<div id="r4"></div>', { title: 'Revenue by Operator' }) + U.card('<div id="r5"></div>', { title: 'Revenue by Product' }) + '</div>' +
-        U.card('<div id="r6"></div>', { title: 'Revenue by Team', cls: 'mt' });
+        U.card('<div id="r6"></div>', { title: 'Revenue by Team', cls: 'mt' }) +
+        U.card('<div id="r7"></div>', { title: 'Ваучеры, выданные покупателям (не входят в выручку)', cls: 'mt' }) +
+        '<div class="grid g2 mt">' + U.card('<div id="r8"></div>', { title: 'По источнику клиента' }) + U.card('<div id="r9"></div>', { title: 'По способу оплаты' }) + '</div>' +
+        U.card('<div id="r10"></div>', { title: 'По филиалу', cls: 'mt' });
       var lab = days.map(SL.dlabel);
       C.line(box.querySelector('#r1'), { labels: lab, series: [{ name: 'Gross', values: s.gross, color: '#B08D57' }, { name: 'Net', values: s.net, color: '#2E7D50' }] });
       C.bar(box.querySelector('#r2'), { labels: lab, series: [{ name: 'Возвраты', values: s.refunds, color: '#B5402F' }] });
@@ -145,6 +148,14 @@
       U.table(box.querySelector('#r4'), { rows: grp(function (x) { return SL.name(ppl, x.employee_id); }), columns: cols('Оператор'), exportName: 'revenue_by_operator_' + r.from + '_' + r.to });
       U.table(box.querySelector('#r5'), { rows: grp(function (x) { return x.product_name; }), columns: cols('Продукт'), exportName: 'revenue_by_product_' + r.from + '_' + r.to });
       U.table(box.querySelector('#r6'), { rows: grp(function (x) { return tn[x.team_id]; }), columns: cols('Команда'), exportName: 'revenue_by_team_' + r.from + '_' + r.to });
+      var vch = d.ops.filter(function (x) { return x.voucher_amount && (!emps || emps[x.employee_id]); }), vby = {};
+      vch.forEach(function (x) { var c = x.voucher_currency || x.currency, k = SL.name(ppl, x.employee_id) + '|' + c, a = vby[k] || (vby[k] = { k: SL.name(ppl, x.employee_id), c: c, n: 0, s: 0 }); a.n++; a.s += +x.voucher_amount; });
+      var vtot = {}; vch.forEach(function (x) { var c = x.voucher_currency || x.currency; vtot[c] = (vtot[c] || 0) + +x.voucher_amount; });
+      box.querySelector('#r7').innerHTML = '<div class="grid g3 mini">' + U.stat('Выдано ваучеров', HR.fmt.num(vch.length)) + Object.keys(vtot).map(function (c) { return U.stat('На сумму, ' + c, SL.money(vtot[c], c)); }).join('') + '</div><div id="r7t" class="mt"></div>';
+      U.table(box.querySelector('#r7t'), { rows: Object.values(vby), columns: [{ label: 'Продавец', key: 'k' }, { label: 'Ваучеров', key: 'n' }, { label: 'Сумма', key: 's', render: function (x) { return SL.money(x.s, x.c); } }], exportName: 'vouchers_' + r.from + '_' + r.to, empty: 'Ваучеров за период не выдавали' });
+      U.table(box.querySelector('#r8'), { rows: grp(function (x) { return x.source_channel; }), columns: cols('Источник'), exportName: 'revenue_by_source_' + r.from + '_' + r.to });
+      U.table(box.querySelector('#r9'), { rows: grp(function (x) { return x.payment_method; }), columns: cols('Оплата'), exportName: 'revenue_by_payment_' + r.from + '_' + r.to });
+      U.table(box.querySelector('#r10'), { rows: grp(function (x) { return x.branch; }), columns: cols('Филиал'), exportName: 'revenue_by_branch_' + r.from + '_' + r.to });
     };
     await SL.bindFilter(el, draw);
   });
@@ -186,7 +197,7 @@
           { label: 'ID', key: 'ext_id' }, { label: 'Оператор', key: 'employee_id', render: function (x) { return esc(SL.name(ppl, x.employee_id)); }, text: function (x) { return SL.name(ppl, x.employee_id); }, sort: function (x) { return SL.name(ppl, x.employee_id); } },
           { label: 'Клиент', key: 'client_name' }, { label: 'Продукт', key: 'product_name' },
           { label: 'Сумма', key: 'amount', render: function (x) { return x.type === 'refund' ? '<span class="neg">−' + SL.money(x.amount, x.currency) + '</span>' : x.type === 'gift' ? '<span class="muted">' + SL.money(x.amount, x.currency) + '</span>' : '<span class="pos">' + SL.money(x.amount, x.currency) + '</span>'; }, sort: function (x) { return +x.amount; }, text: function (x) { return x.amount + ' ' + x.currency; } },
-          { label: 'Сделка CRM', key: 'crm_deal_id' }, { label: 'Источник', key: 'source', render: function (x) { return x.source === 'telegram' ? 'Telegram' : x.source === 'manual' ? 'Вручную' : x.source; } }],
+          { label: 'Кол-во', key: 'quantity' }, { label: 'Ваучер', key: 'voucher_amount', render: function (x) { return x.voucher_amount ? SL.money(x.voucher_amount, x.voucher_currency || x.currency) : '—'; }, sort: function (x) { return +x.voucher_amount || 0; } }, { label: 'Канал', key: 'source_channel' }, { label: 'Источник', key: 'source', render: function (x) { return x.source === 'telegram' ? 'Telegram' : x.source === 'manual' ? 'Вручную' : x.source; } }],
         onRow: function (x) { opSheet(x, byId[x.original_id], ppl, draw); }, empty: 'Нет операций по фильтру'
       });
       if (SL.role === 'ceo') tgErrors(el.querySelector('#hE'));
@@ -211,7 +222,7 @@
       row(x.type === 'gift' ? 'Стоимость (не выручка)' : 'Сумма', SL.money(x.amount, x.currency)) + row('Дата', HR.fmt.date(x.op_date)) + row('Сделка amoCRM', esc(x.crm_deal_id || '—')) +
       (x.type === 'refund' ? row('Исходная продажа', esc(orig ? orig.ext_id : x.original_id)) + row('Причина', esc(x.reason || '—')) : '') +
       (x.type === 'sale' ? row('Возвращено', refunded ? '<span class="neg">' + SL.money(refunded, x.currency) + '</span>' : '—') : '') +
-      row('Источник', x.source === 'telegram' ? 'Telegram (автоматически)' : 'Вручную') + row('Статус', x.status === 'active' ? 'Активна' : 'Отменена') + '</div>' +
+      (x.quantity ? row('Количество', esc(x.quantity)) : '') + (x.extras ? row('Доп. товары', esc(x.extras)) : '') + (x.payment_method ? row('Оплата', esc(x.payment_method)) : '') + (x.voucher_amount ? row('Выдан ваучер', SL.money(x.voucher_amount, x.voucher_currency || x.currency)) : '') + (x.source_channel ? row('Источник клиента', esc(x.source_channel)) : '') + (x.branch ? row('Филиал', esc(x.branch)) : '') + (x.recipient ? row('Кому', esc(x.recipient)) : '') + (x.delivery ? row('Доставка', esc(x.delivery)) : '') + (x.client_phone ? row('Телефон клиента', esc(x.client_phone)) : '') + row('Источник записи', x.source === 'telegram' ? 'Telegram (автоматически)' : 'Вручную') + row('Статус', x.status === 'active' ? 'Активна' : 'Отменена') + '</div>' +
       (refs.length ? '<h3 class="mt">Возвраты по продаже</h3><div class="list">' + refs.map(function (r) { return '<div class="it"><div class="m"><b>' + esc(r.ext_id) + '</b><span>' + HR.fmt.date(r.op_date) + ' · ' + esc(r.reason || '') + '</span></div><b class="neg">−' + SL.money(r.amount, r.currency) + '</b></div>'; }).join('') + '</div>' : '') +
       '<h3 class="mt">История изменений</h3>' + ((hist.data || []).length ? '<div class="list">' + hist.data.map(function (h) {
         var ch = []; ['amount', 'currency', 'op_date', 'employee_id', 'client_name', 'product_name', 'crm_deal_id', 'status', 'reason'].forEach(function (k) { if (String(h.old_value[k]) !== String(h.new_value[k])) ch.push(k + ': ' + (k === 'employee_id' ? SL.name(ppl, h.old_value[k]) + ' → ' + SL.name(ppl, h.new_value[k]) : (h.old_value[k] ?? '—') + ' → ' + (h.new_value[k] ?? '—'))); });
