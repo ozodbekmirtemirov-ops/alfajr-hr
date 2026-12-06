@@ -1131,3 +1131,14 @@ create or replace function public.sl_task_notify() returns trigger language plpg
 begin if new.source='internal' then perform sl_notify(new.employee_id, 'Новая задача', new.title, '#/s-activity'); end if; return new; end $$;
 drop trigger if exists sl_task_notify_t on public.sl_tasks;
 create trigger sl_task_notify_t after insert on public.sl_tasks for each row execute function public.sl_task_notify();
+
+-- права серверной роли (Edge Functions). В некоторых проектах Supabase service_role не получает их автоматически.
+do $$ declare t text; begin
+  for t in select table_name from information_schema.tables where table_schema='public' and table_type='BASE TABLE' and table_name like 'sl\_%' loop
+    execute format('grant select, insert, update, delete on public.%I to service_role', t);
+  end loop; end $$;
+grant usage, select on all sequences in schema public to service_role;
+grant select on public.hr_profiles to service_role;
+grant select, insert on public.hr_notifications to service_role;
+grant select on public.hr_settings to service_role;
+grant insert on public.hr_audit_logs to service_role;

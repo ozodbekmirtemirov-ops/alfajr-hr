@@ -21,7 +21,7 @@ const admin = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { a
 const FN_URL = `${URL_}/functions/v1/sales-amocrm`;
 
 async function secret(k: string) { const { data } = await admin.from("sl_secrets").select("value").eq("key", k).maybeSingle(); return data?.value ?? null; }
-async function setSecret(k: string, v: string) { await admin.from("sl_secrets").upsert({ key: k, value: v, updated_at: new Date().toISOString() }); }
+async function setSecret(k: string, v: string) { const { error } = await admin.from("sl_secrets").upsert({ key: k, value: v, updated_at: new Date().toISOString() }); if (error) throw new Error("Не удалось сохранить секрет на сервере: " + error.message); }
 async function log(level: string, message: string, details: Record<string, unknown> = {}) { await admin.from("sl_integration_logs").insert({ integration: "amocrm", level, message, details }); }
 async function integ() { const { data } = await admin.from("sl_integrations").select("*").eq("key", "amocrm").single(); return data; }
 async function setInteg(p: Record<string, unknown>) { await admin.from("sl_integrations").update({ ...p, updated_at: new Date().toISOString() }).eq("key", "amocrm"); }

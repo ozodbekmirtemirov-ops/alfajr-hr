@@ -28,7 +28,8 @@ async function secret(key: string): Promise<string | null> {
   return data?.value ?? null;
 }
 async function setSecret(key: string, value: string) {
-  await admin.from("sl_secrets").upsert({ key, value, updated_at: new Date().toISOString() });
+  const { error } = await admin.from("sl_secrets").upsert({ key, value, updated_at: new Date().toISOString() });
+  if (error) throw new Error("Не удалось сохранить секрет на сервере: " + error.message);
 }
 async function tg(method: string, body: Record<string, unknown> = {}) {
   const token = await secret("tg_bot_token");
