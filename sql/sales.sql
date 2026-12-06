@@ -602,107 +602,149 @@ declare x text := btrim(coalesce(s,'')); begin
   return null;
 exception when others then return null; end $$;
 
-create or replace function public.sl_tg_ingest(p jsonb) returns jsonb language plpgsql security definer set search_path=public as $$
+-- дополнительные поля из сообщений Alfajr (узбекский формат)
+alter table public.sl_operations add column if not exists quantity int;
+alter table public.sl_operations add column if not exists payment_method text;
+alter table public.sl_operations add column if not exists extras text;
+alter table public.sl_operations add column if not exists source_channel text;
+alter table public.sl_operations add column if not exists branch text;
+alter table public.sl_operations add column if not exists recipient text;
+alter table public.sl_operations add column if not exists delivery text;
+alter table public.sl_operations add column if not exists voucher_amount numeric(14,2);
+alter table public.sl_operations add column if not exists voucher_currency text;
+alter table public.sl_operations add column if not exists fingerprint text;
+create index if not exists sl_ops_fp on public.sl_operations(fingerprint) where fingerprint is not null;
+
+-- продавец: код / таблица соответствий; слова «menejer», «sotuvchi», «hadya» и т.п. отбрасываются
+create or replace function public.sl_resolve_seller(txt text) returns uuid language plpgsql stable security definer set search_path=public as $$
+declare r uuid; s text; begin
+  r := sl_resolve_employee(txt); if r is not null then return r; end if;
+  s := lower(coalesce(txt,''));
+  s := regexp_replace(s, '\m(menejer|menedjer|manager|менеджер|sotuvchi|продавец|operator|оператор|hadya|hadiya|хадия|хадья)\M', ' ', 'g');
+  s := btrim(regexp_replace(s, '\s+', ' ', 'g'));
+  if s = '' then return null; end if;
+  return sl_resolve_employee(s);
+end $$;
+
+-- сумма с валютой: «150 $», «1 500 000 so'm», «$90»
+create or replace function public.sl_parse_money(s text, out amt numeric, out cur text) language plpgsql immutable as $$
+declare x text := lower(coalesce(s,'')); begin
+  cur := case when x ~ '(\$|usd|dollar|доллар)' then 'USD' when x ~ '(so.?m|сум|sum|uzs)' then 'UZS' else null end;
+  amt := sl_parse_amount(x);
+  if cur is null and amt is not null then cur := case when amt >= 10000 then 'UZS' else 'USD' end; end if;
+end $$;
+
+-- разбор и учёт одного сообщения (вызывается при приёме и при повторной обработке)
+create or replace function public.sl__tg_process(p_ev uuid) returns jsonb language plpgsql security definer set search_path=public as $$
 declare
-  v_chat bigint := (p->>'chat_id')::bigint; v_msg bigint := (p->>'message_id')::bigint;
-  v_text text := coalesce(p->>'text',''); v_edited boolean := coalesce((p->>'edited')::boolean,false);
-  ev sl_telegram_events; lines text[]; ln text; head text; k text; v text; kv jsonb := '{}'; v_kind text;
-  errs text[] := '{}'; emp uuid; who text; amt numeric; dt date; cur text; extid text; deal bigint;
-  orig sl_operations; op sl_operations; allowed text[]; rop uuid; is_hadya boolean := false;
+  ev sl_telegram_events; ln text; head text; k text; v text; lastk text; kv jsonb := '{}'; v_kind text; fmt text;
+  errs text[] := '{}'; emp uuid; who text; amt numeric; dt date; cur text; extid text; deal bigint; qty int; prod text;
+  orig sl_operations; op sl_operations; allowed text[]; rop uuid; is_hadya boolean := false; vamt numeric; vcur text; fp text;
 begin
-  -- 1) только разрешённая рабочая группа; чужие чаты не сохраняем
-  if not exists(select 1 from sl_telegram_groups where chat_id=v_chat and active) then
-    perform sl_log('telegram','warn','Сообщение из неразрешённого чата проигнорировано', jsonb_build_object('chat_id',v_chat,'chat_title',p->>'chat_title'));
-    return jsonb_build_object('status','ignored','reason','chat_not_allowed');
-  end if;
-  update sl_integrations set last_event_at=now(), status=case when status in ('disconnected','error','not_configured') then 'connected' else status end where key='telegram';
-
-  -- 2) идемпотентность: одно сообщение Telegram = одно событие
-  insert into sl_telegram_events(chat_id, message_id, update_id, from_user_id, from_name, msg_date, raw_text)
-  values (v_chat, v_msg, nullif(p->>'update_id','')::bigint, nullif(p->>'from_id','')::bigint, p->>'from_name',
-          to_timestamp(nullif(p->>'date','')::bigint), v_text)
-  on conflict (chat_id, message_id) do nothing returning * into ev;
-  if ev.id is null then
-    select * into ev from sl_telegram_events where chat_id=v_chat and message_id=v_msg;
-    if v_edited then
-      perform sl_log('telegram','warn','Сообщение отредактировано в Telegram — продажа не изменена. Исправление делает CEO в приложении.', jsonb_build_object('event_id',ev.id,'new_text',v_text));
-      if ev.status='accepted' then perform sl_notify_ceo('Продажа изменена в Telegram', 'Сообщение '||v_msg||' отредактировали. В системе осталась исходная версия — при необходимости исправьте вручную.', '#/s-history'); end if;
-      return jsonb_build_object('status','edited','event_id',ev.id);
-    end if;
-    perform sl_log('telegram','info','Повторная доставка того же сообщения — пропущено', jsonb_build_object('event_id',ev.id));
-    return jsonb_build_object('status','duplicate','event_id',ev.id,'reason','same_message');
-  end if;
-
-  -- 3) разбор
-  lines := regexp_split_to_array(replace(v_text, E'\r', ''), E'\n');
-  foreach ln in array lines loop
+  select * into ev from sl_telegram_events where id=p_ev for update;
+  foreach ln in array regexp_split_to_array(replace(coalesce(ev.raw_text,''), E'\r', ''), E'\n') loop
     ln := btrim(ln);
     if ln='' then continue; end if;
     if head is null then head := upper(regexp_replace(ln, '[^[:alpha:]]', '', 'g')); continue; end if;
-    if position(':' in ln) > 0 then
+    if position(':' in ln) > 0 and position(':' in ln) <= 40 then
       k := lower(btrim(split_part(ln, ':', 1)));
+      k := regexp_replace(k, '[’ʻʼ‘`''"]', '', 'g');
+      k := regexp_replace(k, '\s+', ' ', 'g');
       v := btrim(substr(ln, position(':' in ln)+1));
       k := case
         when k in ('sale id','saleid','id продажи','продажа id','original sale id','id исходной продажи','исходная продажа') then 'sale_id'
         when k in ('gift id','giftid','hadya id','id подарка','id хадия') then 'gift_id'
         when k in ('refund id','refundid','id возврата') then 'refund_id'
-        when k in ('operator','оператор','менеджер') then 'operator'
-        when k in ('responsible','ответственный') then 'responsible'
-        when k in ('client','клиент','customer') then 'client'
-        when k in ('phone','телефон') then 'phone'
-        when k in ('product','продукт','товар','услуга') then 'product'
-        when k in ('amount','сумма','price','цена','стоимость') then 'amount'
+        when k in ('operator','оператор','менеджер','sotuvchi','продавец','seller') then 'operator'
+        when k in ('responsible','ответственный','masul','masʼul') then 'responsible'
+        when k in ('client','клиент','customer','mijoz ismi','mijoz','mijoz nomi') then 'client'
+        when k in ('phone','телефон','mijoz raqami','raqam','telefon') then 'phone'
+        when k in ('product','продукт','товар','услуга','joynamoz turi','joynamoz','mahsulot','maxsulot') then 'product'
+        when k in ('amount','сумма','price','цена','стоимость','umumiy narx','narx','umumiy summa') then 'amount'
         when k in ('currency','валюта') then 'currency'
-        when k in ('date','дата') then 'date'
+        when k in ('date','дата','sana') then 'date'
         when k in ('crm deal id','crm id','deal id','сделка','id сделки','amocrm') then 'crm_deal_id'
-        when k in ('reason','причина','comment','комментарий') then 'reason'
+        when k in ('reason','причина','comment','комментарий','izoh','sabab') then 'reason'
+        when k in ('tolov shakli','to lov shakli','оплата','способ оплаты','payment') then 'payment'
+        when k in ('qoshimcha mahsulotlar','qoshimcha mahsulot','qoshimcha maxsulot','qoshimcha maxsulotlar','дополнительно') then 'extras'
+        when k in ('vaucher','vaucer','voucher','ваучер','vauchеr') then 'voucher'
+        when k in ('istochnik','источник','manba') then 'source'
+        when k in ('filial','филиал') then 'branch'
+        when k in ('kimga','кому') then 'recipient'
+        when k in ('dostavka','доставка','yetkazib berish') then 'delivery'
         else null end;
-      if k is not null and v<>'' then kv := kv || jsonb_build_object(k, v); end if;
+      lastk := k;
+      if k is not null and v<>'' and v<>'-' then kv := kv || jsonb_build_object(k, v); end if;
+    elsif lastk is not null then
+      -- продолжение предыдущего поля на новой строке (например второй номер телефона)
+      kv := kv || jsonb_build_object(lastk, btrim(coalesce(kv->>lastk,'')||' '||ln));
     end if;
   end loop;
 
+  fmt := case when head in ('ALFAJR','ALFAJRPREMIUM','ALFAJRPREMIUMBRAND') then 'alfajr' else 'template' end;
   v_kind := case
     when head in ('SALE','ПРОДАЖА','SAVDO') then 'sale'
     when head in ('HADYA','ХАДИЯ','HADIYA','GIFT','ПОДАРОК','SOVGA') then 'gift'
     when head in ('REFUND','ВОЗВРАТ','QAYTARISH') then 'refund'
+    when fmt='alfajr' then 'sale'
     else null end;
   if v_kind is null then
     update sl_telegram_events set status='ignored', parsed=kv where id=ev.id;
     return jsonb_build_object('status','ignored','reason','not_a_sale_message','event_id',ev.id);
   end if;
-  -- «Хадия» вместо имени оператора => подарок
-  if v_kind='sale' and lower(coalesce(kv->>'operator','')) in ('hadya','хадия','hadiya','хадья') then
+  -- Hadya: «To'lov shakli: Hadya» или «Operator/Sotuvchi: Хадия»
+  if v_kind='sale' and (lower(coalesce(kv->>'payment','')) ~ '(hadya|hadiya|хадия|хадья|sovga|подарок)'
+                        or lower(coalesce(kv->>'operator','')) in ('hadya','хадия','hadiya','хадья')) then
     v_kind := 'gift'; is_hadya := true;
     if kv ? 'sale_id' and not kv ? 'gift_id' then kv := kv || jsonb_build_object('gift_id', kv->>'sale_id'); end if;
   end if;
 
   allowed := array(select jsonb_array_elements_text(sl_setting('currencies','["USD","UZS"]')));
+  -- количество из «Premium 1 ta» / «Premium (3)»
+  prod := kv->>'product';
+  if prod is not null then
+    if prod ~* '\(\s*\d+\s*\)' then qty := (regexp_match(prod, '\(\s*(\d+)\s*\)'))[1]::int; prod := btrim(regexp_replace(prod, '\(\s*\d+\s*\)', '', 'g'));
+    elsif prod ~* '\d+\s*(ta|шт|dona)\M' then qty := (regexp_match(prod, '(\d+)\s*(ta|шт|dona)\M', 'i'))[1]::int; prod := btrim(regexp_replace(prod, '\d+\s*(ta|шт|dona)\M', '', 'gi')); end if;
+    prod := btrim(regexp_replace(prod, '\s+', ' ', 'g'));
+  end if;
+
   extid := case v_kind when 'sale' then kv->>'sale_id' when 'gift' then kv->>'gift_id' else kv->>'refund_id' end;
+  if extid is null and fmt='alfajr' then extid := 'TG' || abs(ev.chat_id) || '-' || ev.message_id; end if;
   if extid is null then errs := errs || (case v_kind when 'sale' then 'Sale ID' when 'gift' then 'Gift ID' else 'Refund ID' end || ': отсутствует'); end if;
-  who := case when v_kind='gift' then coalesce(kv->>'responsible', case when is_hadya then null else kv->>'operator' end) when v_kind='sale' then kv->>'operator' end;
-  if v_kind='sale' and who is null then errs := errs || 'Operator: отсутствует'::text; end if;
-  if v_kind='gift' and who is null then errs := errs || 'Responsible: отсутствует ответственный сотрудник'::text; end if;
-  if v_kind in ('sale','gift') and kv->>'client' is null then errs := errs || 'Client: отсутствует'::text; end if;
-  if v_kind in ('sale','gift') and kv->>'product' is null then errs := errs || 'Product: отсутствует'::text; end if;
+
+  who := case when v_kind='gift' then coalesce(kv->>'responsible', kv->>'operator') when v_kind='sale' then kv->>'operator' end;
+  if v_kind='gift' and is_hadya and who is not null and lower(who) in ('hadya','хадия','hadiya','хадья') then who := kv->>'responsible'; end if;
+  if v_kind='sale' and who is null then errs := errs || (case when fmt='alfajr' then 'Sotuvchi' else 'Operator' end || ': отсутствует'); end if;
+  if v_kind='gift' and who is null then errs := errs || (case when fmt='alfajr' then 'Sotuvchi' else 'Responsible' end || ': нет ответственного сотрудника'); end if;
+  if fmt='template' and v_kind in ('sale','gift') and kv->>'client' is null then errs := errs || 'Client: отсутствует'::text; end if;
+  if v_kind in ('sale','gift') and prod is null then errs := errs || (case when fmt='alfajr' then 'Joynamoz turi' else 'Product' end || ': отсутствует'); end if;
   if v_kind='refund' and kv->>'sale_id' is null then errs := errs || 'Sale ID (исходная продажа): отсутствует'::text; end if;
-  amt := sl_parse_amount(kv->>'amount');
-  if kv->>'amount' is null then errs := errs || 'Amount: отсутствует'::text;
-  elsif amt is null or (v_kind<>'gift' and amt<=0) then errs := errs || ('Amount: некорректно «'||(kv->>'amount')||'»'); end if;
-  cur := upper(btrim(coalesce(kv->>'currency','')));
-  cur := case when cur in ('$','ДОЛЛАР','USD') then 'USD' when cur in ('СУМ','SUM','SOM','SO''M','UZS') then 'UZS' else cur end;
-  if cur='' then errs := errs || 'Currency: отсутствует'::text;
-  elsif not (cur = any(allowed)) then errs := errs || ('Currency: «'||cur||'» не разрешена (разрешены: '||array_to_string(allowed,', ')||')'); end if;
+
+  select m.amt, m.cur into amt, cur from sl_parse_money(kv->>'amount') m;
+  if kv->>'currency' is not null then
+    cur := upper(btrim(kv->>'currency'));
+    cur := case when cur in ('$','ДОЛЛАР','USD') then 'USD' when cur in ('СУМ','SUM','SOM','SO''M','UZS') then 'UZS' else cur end;
+  end if;
+  if v_kind='gift' and amt is null then amt := 0; cur := coalesce(cur, sl_setting('base_currency','"USD"')#>>'{}'); end if;
+  if v_kind<>'gift' and kv->>'amount' is null then errs := errs || (case when fmt='alfajr' then 'Umumiy narx' else 'Amount' end || ': отсутствует');
+  elsif amt is null or (v_kind<>'gift' and amt<=0) then errs := errs || ((case when fmt='alfajr' then 'Umumiy narx' else 'Amount' end) || ': некорректно «'||coalesce(kv->>'amount','')||'»'); end if;
+  if cur is null then errs := errs || 'Currency: отсутствует'::text;
+  elsif not (cur = any(allowed)) then errs := errs || ('Currency: «'||cur||'» не разрешена'); end if;
+
+  if kv->>'voucher' is not null then
+    select m.amt, m.cur into vamt, vcur from sl_parse_money(kv->>'voucher') m;
+    if vamt is null then errs := errs || ('Vaucher: некорректно «'||(kv->>'voucher')||'»'); end if;
+  end if;
+
   dt := sl_parse_date(kv->>'date');
-  if kv->>'date' is null then errs := errs || 'Date: отсутствует'::text;
-  elsif dt is null then errs := errs || ('Date: некорректно «'||(kv->>'date')||'» (нужно ГГГГ-ММ-ДД)');
-  elsif dt > (now() at time zone 'Asia/Tashkent')::date + 1 then errs := errs || 'Date: дата в будущем'::text; end if;
+  if kv->>'date' is null then errs := errs || (case when fmt='alfajr' then 'Sana' else 'Date' end || ': отсутствует');
+  elsif dt is null then errs := errs || ((case when fmt='alfajr' then 'Sana' else 'Date' end) || ': некорректно «'||(kv->>'date')||'» (нужно 06.12.2026)');
+  elsif dt > (now() at time zone 'Asia/Tashkent')::date + 1 then errs := errs || 'Дата в будущем'::text; end if;
   if kv->>'crm_deal_id' is not null then
     begin deal := regexp_replace(kv->>'crm_deal_id','\D','','g')::bigint; exception when others then errs := errs || 'CRM Deal ID: некорректно'::text; end;
   end if;
 
-  if v_kind in ('sale','gift') and who is not null then
-    emp := sl_resolve_employee(who);
-  end if;
+  if v_kind in ('sale','gift') and who is not null then emp := sl_resolve_seller(who); end if;
   if v_kind='refund' and kv->>'sale_id' is not null then
     select * into orig from sl_operations where type='sale' and ext_id=btrim(kv->>'sale_id');
     if orig.id is null then errs := errs || ('Sale ID: продажа «'||(kv->>'sale_id')||'» не найдена'); else emp := orig.employee_id; end if;
@@ -710,40 +752,48 @@ begin
 
   if array_length(errs,1) > 0 then
     update sl_telegram_events set status='invalid', kind=v_kind, parsed=kv, error=array_to_string(errs,'; ') where id=ev.id;
-    perform sl_log('telegram','error','Некорректное сообщение: '||array_to_string(errs,'; '), jsonb_build_object('event_id',ev.id,'message_id',v_msg));
-    perform sl_notify_ceo('Ошибка в сообщении о продаже', 'Сообщение '||v_msg||': '||array_to_string(errs,'; '), '#/s-integrations');
+    perform sl_log('telegram','error','Некорректное сообщение: '||array_to_string(errs,'; '), jsonb_build_object('event_id',ev.id,'message_id',ev.message_id));
+    perform sl_notify_ceo('Ошибка в сообщении о продаже', 'Сообщение '||ev.message_id||': '||array_to_string(errs,'; '), '#/s-integrations');
     if emp is not null then
       select t.rop_id into rop from sl_members m join sl_teams t on t.id=m.team_id where m.employee_id=emp;
-      if rop is not null then perform sl_notify(rop, 'Ошибка в сообщении о продаже', 'Сообщение '||v_msg||': '||array_to_string(errs,'; '), '#/s-history'); end if;
+      if rop is not null then perform sl_notify(rop, 'Ошибка в сообщении о продаже', 'Сообщение '||ev.message_id||': '||array_to_string(errs,'; '), '#/s-history'); end if;
     end if;
     return jsonb_build_object('status','invalid','errors',to_jsonb(errs),'event_id',ev.id);
   end if;
 
   if emp is null then
-    update sl_telegram_events set status='unknown_operator', kind=v_kind, parsed=kv, error='Сотрудник «'||who||'» не найден' where id=ev.id;
-    perform sl_log('telegram','error','Оператор не найден: '||who, jsonb_build_object('event_id',ev.id));
-    perform sl_notify_ceo('Оператор не распознан', 'Сообщение '||v_msg||': «'||who||'» не найден. Добавьте код или соответствие в Продажи → Настройки.', '#/s-settings');
-    return jsonb_build_object('status','unknown_operator','event_id',ev.id);
+    update sl_telegram_events set status='unknown_operator', kind=v_kind, parsed=kv || jsonb_build_object('seller', who), error='Сотрудник «'||who||'» не найден' where id=ev.id;
+    perform sl_log('telegram','error','Продавец не найден: '||who, jsonb_build_object('event_id',ev.id));
+    perform sl_notify_ceo('Продавец не распознан', '«'||who||'» не найден. Привяжите имя к сотруднику: Продажи → Настройки → Соответствия имён. Продажа учтётся автоматически.', '#/s-settings?tab=aliases');
+    return jsonb_build_object('status','unknown_operator','event_id',ev.id,'seller',who);
   end if;
 
-  -- 4) дубликаты по бизнес-ключам
+  -- защита от дублей: тот же ID, та же сделка CRM или то же содержимое, отправленное повторно
+  fp := md5(concat_ws('|', v_kind, emp, lower(coalesce(kv->>'client','')), regexp_replace(coalesce(kv->>'phone',''),'\D','','g'), lower(coalesce(prod,'')), amt, cur, dt, lower(coalesce(kv->>'extras',''))));
   if exists(select 1 from sl_operations where type=v_kind and ext_id=btrim(extid)) then
-    update sl_telegram_events set status='duplicate', kind=v_kind, parsed=kv, error='Операция с ID '||extid||' уже учтена' where id=ev.id;
+    update sl_telegram_events set status='duplicate', kind=v_kind, parsed=kv, error='Операция '||extid||' уже учтена' where id=ev.id;
     perform sl_log('telegram','warn','Дубликат: '||v_kind||' '||extid, jsonb_build_object('event_id',ev.id));
     return jsonb_build_object('status','duplicate','event_id',ev.id,'reason','same_ext_id');
   end if;
+  if v_kind in ('sale','gift') and exists(select 1 from sl_operations where fingerprint=fp and status='active') then
+    update sl_telegram_events set status='duplicate', kind=v_kind, parsed=kv, error='Такая же продажа уже учтена (повторное сообщение)' where id=ev.id;
+    perform sl_log('telegram','warn','Дубликат по содержимому', jsonb_build_object('event_id',ev.id));
+    perform sl_notify_ceo('Возможный повтор продажи', 'Сообщение '||ev.message_id||' совпадает с уже учтённой продажей и не засчитано. Если это действительно новая продажа — добавьте её вручную.', '#/s-integrations');
+    return jsonb_build_object('status','duplicate','event_id',ev.id,'reason','same_content');
+  end if;
   if v_kind='sale' and deal is not null and exists(select 1 from sl_operations where type='sale' and status='active' and crm_deal_id=deal) then
     update sl_telegram_events set status='duplicate', kind=v_kind, parsed=kv, error='Сделка amoCRM '||deal||' уже имеет продажу' where id=ev.id;
-    perform sl_log('telegram','warn','Дубликат по сделке amoCRM '||deal, jsonb_build_object('event_id',ev.id));
-    perform sl_notify_ceo('Возможный двойной учёт', 'Сделка amoCRM '||deal||' уже связана с продажей. Сообщение '||v_msg||' не учтено.', '#/s-integrations');
+    perform sl_notify_ceo('Возможный двойной учёт', 'Сделка amoCRM '||deal||' уже связана с продажей. Сообщение '||ev.message_id||' не учтено.', '#/s-integrations');
     return jsonb_build_object('status','duplicate','event_id',ev.id,'reason','same_crm_deal');
   end if;
 
-  -- 5) автоматическое подтверждение
   begin
-    insert into sl_operations(type, ext_id, employee_id, client_name, client_phone, product_name, amount, currency, op_date, crm_deal_id, original_id, reason, source, tg_event_id, created_by)
-    values (v_kind, btrim(extid), emp, kv->>'client', kv->>'phone', kv->>'product', amt, cur, dt,
-            case when v_kind='sale' then deal end, orig.id, kv->>'reason', 'telegram', ev.id, null)
+    insert into sl_operations(type, ext_id, employee_id, client_name, client_phone, product_name, amount, currency, op_date, crm_deal_id, original_id, reason, source, tg_event_id, created_by,
+                              quantity, payment_method, extras, source_channel, branch, recipient, delivery, voucher_amount, voucher_currency, fingerprint)
+    values (v_kind, btrim(extid), emp, kv->>'client', kv->>'phone', prod, amt, cur, dt,
+            case when v_kind='sale' then deal end, orig.id, kv->>'reason', 'telegram', ev.id, null,
+            coalesce(qty, case when v_kind in ('sale','gift') then 1 end), kv->>'payment', kv->>'extras', kv->>'source', kv->>'branch', kv->>'recipient', kv->>'delivery',
+            vamt, vcur, case when v_kind in ('sale','gift') then fp end)
     returning * into op;
   exception
     when unique_violation then
@@ -752,14 +802,57 @@ begin
     when others then
       update sl_telegram_events set status='invalid', kind=v_kind, parsed=kv, error=sqlerrm where id=ev.id;
       perform sl_log('telegram','error','Отклонено: '||sqlerrm, jsonb_build_object('event_id',ev.id));
-      perform sl_notify_ceo('Ошибка в сообщении о продаже', 'Сообщение '||v_msg||': '||sqlerrm, '#/s-integrations');
+      perform sl_notify_ceo('Ошибка в сообщении о продаже', 'Сообщение '||ev.message_id||': '||sqlerrm, '#/s-integrations');
       return jsonb_build_object('status','invalid','errors',jsonb_build_array(sqlerrm),'event_id',ev.id);
   end;
-  update sl_telegram_events set status='accepted', kind=v_kind, parsed=kv, operation_id=op.id where id=ev.id;
+  update sl_telegram_events set status='accepted', kind=v_kind, parsed=kv, error=null, operation_id=op.id where id=ev.id;
   return jsonb_build_object('status','accepted','event_id',ev.id,'operation_id',op.id,'type',v_kind);
 end $$;
+revoke all on function public.sl__tg_process(uuid) from public, anon, authenticated;
+
+create or replace function public.sl_tg_ingest(p jsonb) returns jsonb language plpgsql security definer set search_path=public as $$
+declare v_chat bigint := (p->>'chat_id')::bigint; v_msg bigint := (p->>'message_id')::bigint; v_text text := coalesce(p->>'text','');
+  v_edited boolean := coalesce((p->>'edited')::boolean,false); ev sl_telegram_events; begin
+  if not exists(select 1 from sl_telegram_groups where chat_id=v_chat and active) then
+    perform sl_log('telegram','warn','Сообщение из неразрешённого чата проигнорировано', jsonb_build_object('chat_id',v_chat,'chat_title',p->>'chat_title'));
+    return jsonb_build_object('status','ignored','reason','chat_not_allowed');
+  end if;
+  update sl_integrations set last_event_at=now(), status=case when status in ('disconnected','error','not_configured') then 'connected' else status end where key='telegram';
+  insert into sl_telegram_events(chat_id, message_id, update_id, from_user_id, from_name, msg_date, raw_text)
+  values (v_chat, v_msg, nullif(p->>'update_id','')::bigint, nullif(p->>'from_id','')::bigint, p->>'from_name', to_timestamp(nullif(p->>'date','')::bigint), v_text)
+  on conflict (chat_id, message_id) do nothing returning * into ev;
+  if ev.id is null then
+    select * into ev from sl_telegram_events where chat_id=v_chat and message_id=v_msg;
+    if v_edited then
+      -- исправленное сообщение: если оно ещё не было учтено (ошибка/не найден продавец) — обрабатываем заново
+      if ev.status in ('invalid','unknown_operator') then
+        update sl_telegram_events set raw_text=v_text where id=ev.id;
+        return sl__tg_process(ev.id);
+      end if;
+      perform sl_log('telegram','warn','Сообщение отредактировано в Telegram — учтённая продажа не изменена. Исправление делает CEO в приложении.', jsonb_build_object('event_id',ev.id,'new_text',v_text));
+      if ev.status='accepted' then perform sl_notify_ceo('Продажа изменена в Telegram', 'Сообщение '||v_msg||' отредактировали. В системе осталась исходная версия — при необходимости исправьте вручную.', '#/s-history'); end if;
+      return jsonb_build_object('status','edited','event_id',ev.id);
+    end if;
+    perform sl_log('telegram','info','Повторная доставка того же сообщения — пропущено', jsonb_build_object('event_id',ev.id));
+    return jsonb_build_object('status','duplicate','event_id',ev.id,'reason','same_message');
+  end if;
+  return sl__tg_process(ev.id);
+end $$;
+
 revoke all on function public.sl_tg_ingest(jsonb) from public, anon, authenticated;
 grant execute on function public.sl_tg_ingest(jsonb) to service_role;
+
+-- после добавления соответствия имени или кода — ранее не учтённые сообщения обрабатываются заново
+create or replace function public.sl_tg_retry_unknown() returns trigger language plpgsql security definer set search_path=public as $$
+declare e record; begin
+  for e in select id from sl_telegram_events where status='unknown_operator' order by created_at loop
+    perform sl__tg_process(e.id);
+  end loop;
+  return null; end $$;
+drop trigger if exists sl_alias_retry_t on public.sl_aliases;
+create trigger sl_alias_retry_t after insert or update on public.sl_aliases for each statement execute function public.sl_tg_retry_unknown();
+drop trigger if exists sl_member_retry_t on public.sl_members;
+create trigger sl_member_retry_t after insert or update of code, active on public.sl_members for each statement execute function public.sl_tg_retry_unknown();
 
 -- =====================================================================
 -- PAYROLL: правила, расчёт, утверждение, выплаты
