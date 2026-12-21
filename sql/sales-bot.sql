@@ -23,16 +23,23 @@ $$ select lower(btrim(regexp_replace(regexp_replace(coalesce(t,''), '[‘’`ʻ�
 -- Сначала точное совпадение, затем похожее написание (Poshshojon ≈ Poshshajon: o/a, x/h, q/k, двойные буквы, 1–2 опечатки).
 -- Возвращает сотрудника, только если подходящий ОДИН — двух похожих не угадываем, а спрашиваем CEO в боте.
 create extension if not exists fuzzystrmatch with schema extensions;
+-- кириллица → латиница (Адолат → adolat, Абдулазиз → abdulaziz)
+create or replace function public.sl_translit(t text) returns text language sql immutable as $$
+  select translate(
+    replace(replace(replace(replace(replace(replace(replace(replace(lower(coalesce(t,'')),
+      'ш','sh'),'щ','sh'),'ч','ch'),'ё','yo'),'ю','yu'),'я','ya'),'ц','ts'),'ж','j'),
+    'абвгдезийклмнопрстуфхыэўқғҳъь', 'abvgdeziyklmnoprstufxieoqgh') $$;
 create or replace function public.sl_name_key(t text) returns text language sql immutable as
-$$ select translate(regexp_replace(replace(sl_norm_name(t), '''', ''), '(.)\1+', '\1', 'g'), 'oxq', 'ahk') $$;
+$$ select translate(regexp_replace(replace(sl_translit(sl_norm_name(t)), '''', ''), '(.)\1+', '\1', 'g'), 'oxq', 'ahk') $$;
 create or replace function public.sl_resolve_by_name(txt text) returns uuid language plpgsql stable security definer set search_path=public, extensions as $$
 declare n text := sl_norm_name(txt); r uuid; cnt int; best int; begin
   if n = '' then return null; end if;
   -- 1) точно
   select count(*), min(p.id::text)::uuid into cnt, r from hr_profiles p
    where p.role='employee' and coalesce(p.status,'active')='active'
-     and n in (sl_norm_name(p.first_name), sl_norm_name(p.last_name),
-               sl_norm_name(p.first_name||' '||p.last_name), sl_norm_name(p.last_name||' '||p.first_name));
+     and (n in (sl_norm_name(p.first_name), sl_norm_name(p.last_name),
+               sl_norm_name(p.first_name||' '||p.last_name), sl_norm_name(p.last_name||' '||p.first_name))
+          or sl_name_key(n) in (sl_name_key(p.first_name), sl_name_key(p.last_name), sl_name_key(p.first_name||' '||p.last_name)));
   if cnt = 1 then return r; end if;
   if cnt > 1 then return null; end if;
   -- 2) похоже: каждое слово сообщения против имени и фамилии

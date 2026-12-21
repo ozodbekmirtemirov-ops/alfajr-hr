@@ -598,7 +598,9 @@ exception when others then return null; end $$;
 create or replace function public.sl_parse_date(s text) returns date language plpgsql immutable as $$
 declare x text := btrim(coalesce(s,'')); begin
   if x ~ '^\d{4}-\d{2}-\d{2}$' then return to_date(x,'YYYY-MM-DD'); end if;
-  if x ~ '^\d{1,2}[./]\d{1,2}[./]\d{4}$' then return to_date(replace(x,'/','.'),'DD.MM.YYYY'); end if;
+  x := regexp_replace(x, '\s*(yil|г\.?|год)$', '');
+  if x ~ '^\d{1,2}[./-]\d{1,2}[./-]\d{4}$' then return to_date(regexp_replace(x,'[/-]','.','g'),'DD.MM.YYYY'); end if;
+  if x ~ '^\d{1,2}[./-]\d{1,2}[./-]\d{2}$' then return to_date(regexp_replace(x,'[/-]','.','g'),'DD.MM.YY'); end if;
   return null;
 exception when others then return null; end $$;
 
@@ -649,9 +651,12 @@ begin
       head := upper(regexp_replace(ln, '[^[:alpha:]]', '', 'g'));
       if position(':' in ln) > 0 and lower(ln) ~ '^\s*(joynamoz|sotuvchi|umumiy|to.?lov|mijoz|sana|vaucher|filial|istochnik)' then head := 'ALFAJR'; else continue; end if;
     end if;
-    if lastk is null and position(':' in ln) = 0 and kv = '{}'::jsonb then
-      -- строка сразу после заголовка без двоеточия — название команды («Prime team»)
-      kv := kv || jsonb_build_object('team', ln); continue;
+    if lastk is null and position(':' in ln) = 0 then
+      -- строки после заголовка без двоеточия: «Prime team» — команда, «Premium (1)» — модель
+      if lower(ln) ~ '(team|jamoa|команда)' then kv := kv || jsonb_build_object('team', ln);
+      elsif not kv ? 'product' then kv := kv || jsonb_build_object('product', ln); lastk := 'product';
+      end if;
+      continue;
     end if;
     if position(':' in ln) > 0 and position(':' in ln) <= 40 then
       k := lower(btrim(split_part(ln, ':', 1)));
