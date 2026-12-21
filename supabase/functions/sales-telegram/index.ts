@@ -186,6 +186,11 @@ Deno.serve(async (req) => {
     if (!expected || tgSecret !== expected) return json({ ok: false }, 401);
     const upd = await req.json().catch(() => null);
     if (!upd) return json({ ok: true });
+    // один раз после обновления: включаем приём нажатий кнопок (callback_query)
+    if (!(await secret("tg_allowed_v2"))) {
+      try { await tg("setWebhook", { url: FN_URL, secret_token: expected, allowed_updates: ALLOWED, drop_pending_updates: false }); await setSecret("tg_allowed_v2", "1"); }
+      catch (e) { await log("error", "setWebhook v2: " + (e as Error).message); }
+    }
     if (upd.callback_query) { try { await handleCallback(upd.callback_query); } catch (e) { await log("error", "Кнопка бота: " + (e as Error).message); } return json({ ok: true }); }
     const m = upd.message || upd.edited_message || upd.channel_post || upd.edited_channel_post;
     if (!m || !m.chat) return json({ ok: true });
