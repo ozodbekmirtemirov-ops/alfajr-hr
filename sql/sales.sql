@@ -809,7 +809,8 @@ begin
   end if;
 
   -- защита от дублей: тот же ID, та же сделка CRM или то же содержимое, отправленное повторно
-  fp := md5(concat_ws('|', v_kind, emp, lower(coalesce(kv->>'client','')), regexp_replace(coalesce(kv->>'phone',''),'\D','','g'), lower(coalesce(prod,'')), amt, cur, dt, lower(coalesce(kv->>'extras',''))));
+  -- повтор: тот же продавец, клиент, сумма и день (отчёт отправили второй раз, даже с правками в тексте)
+  fp := md5(concat_ws('|', v_kind, emp, lower(btrim(coalesce(kv->>'client',''))), amt, cur, dt));
   if exists(select 1 from sl_operations where type=v_kind and ext_id=btrim(extid)) then
     update sl_telegram_events set status='duplicate', kind=v_kind, parsed=kv, error='Операция '||extid||' уже учтена' where id=ev.id;
     perform sl_log('telegram','warn','Дубликат: '||v_kind||' '||extid, jsonb_build_object('event_id',ev.id));
