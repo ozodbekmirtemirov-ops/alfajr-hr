@@ -645,7 +645,14 @@ begin
   foreach ln in array regexp_split_to_array(replace(coalesce(ev.raw_text,''), E'\r', ''), E'\n') loop
     ln := btrim(ln);
     if ln='' then continue; end if;
-    if head is null then head := upper(regexp_replace(ln, '[^[:alpha:]]', '', 'g')); continue; end if;
+    if head is null then
+      head := upper(regexp_replace(ln, '[^[:alpha:]]', '', 'g'));
+      if position(':' in ln) > 0 and lower(ln) ~ '^\s*(joynamoz|sotuvchi|umumiy|to.?lov|mijoz|sana|vaucher|filial|istochnik)' then head := 'ALFAJR'; else continue; end if;
+    end if;
+    if lastk is null and position(':' in ln) = 0 and kv = '{}'::jsonb then
+      -- строка сразу после заголовка без двоеточия — название команды («Prime team»)
+      kv := kv || jsonb_build_object('team', ln); continue;
+    end if;
     if position(':' in ln) > 0 and position(':' in ln) <= 40 then
       k := lower(btrim(split_part(ln, ':', 1)));
       k := regexp_replace(k, '[’ʻʼ‘`''"]', '', 'g');
@@ -677,7 +684,7 @@ begin
       if k is not null and v<>'' and v<>'-' then kv := kv || jsonb_build_object(k, v); end if;
     elsif lastk is not null then
       -- продолжение предыдущего поля на новой строке (например второй номер телефона)
-      kv := kv || jsonb_build_object(lastk, btrim(coalesce(kv->>lastk,'')||' '||ln));
+      kv := kv || jsonb_build_object(lastk, btrim(coalesce(kv->>lastk,'')||case when lastk='product' then ' + ' else ' ' end||ln));
     end if;
   end loop;
 
@@ -703,9 +710,16 @@ begin
   -- количество из «Premium 1 ta» / «Premium (3)»
   prod := kv->>'product';
   if prod is not null then
-    if prod ~* '\(\s*\d+\s*\)' then qty := (regexp_match(prod, '\(\s*(\d+)\s*\)'))[1]::int; prod := btrim(regexp_replace(prod, '\(\s*\d+\s*\)', '', 'g'));
-    elsif prod ~* '\d+\s*(ta|шт|dona)\M' then qty := (regexp_match(prod, '(\d+)\s*(ta|шт|dona)\M', 'i'))[1]::int; prod := btrim(regexp_replace(prod, '\d+\s*(ta|шт|dona)\M', '', 'gi')); end if;
+    -- «Premium (1)», «Premium 1ta», «Premium 4ta (2+2)», несколько строк «Premium eco(1) / Premium (1)»: количество = сумма
+    if prod ~* '\d+\s*(ta|шт|dona)\M' then
+      select sum(x[1]::int) into qty from regexp_matches(prod, '(\d+)\s*(?:ta|шт|dona)\M', 'gi') x;
+    elsif prod ~ '\(\s*\d+\s*\)' then
+      select sum(x[1]::int) into qty from regexp_matches(prod, '\(\s*(\d+)\s*\)', 'g') x;
+    end if;
+    prod := regexp_replace(prod, '\(\s*[\d\s+]+\s*\)', ' ', 'g');
+    prod := regexp_replace(prod, '\d+\s*(ta|шт|dona)\M', ' ', 'gi');
     prod := btrim(regexp_replace(prod, '\s+', ' ', 'g'));
+    prod := btrim(regexp_replace(prod, '^\+|\+$', '', 'g'));
   end if;
 
   extid := case v_kind when 'sale' then kv->>'sale_id' when 'gift' then kv->>'gift_id' else kv->>'refund_id' end;
@@ -732,8 +746,12 @@ begin
   elsif not (cur = any(allowed)) then errs := errs || ('Currency: «'||cur||'» не разрешена'); end if;
 
   if kv->>'voucher' is not null then
-    select m.amt, m.cur into vamt, vcur from sl_parse_money(kv->>'voucher') m;
-    if vamt is null then errs := errs || ('Vaucher: некорректно «'||(kv->>'voucher')||'»'); end if;
+    if kv->>'voucher' ~ '\d\s*\+\s*\d' or kv->>'voucher' !~ '\d' then
+      vamt := null;  -- «1+1», «aksiya» — акция, а не сумма; текст остаётся в parsed->voucher
+    else
+      select m.amt, m.cur into vamt, vcur from sl_parse_money(kv->>'voucher') m;
+      if vamt is null then errs := errs || ('Vaucher: некорректно «'||(kv->>'voucher')||'»'); end if;
+    end if;
   end if;
 
   dt := sl_parse_date(kv->>'date');
