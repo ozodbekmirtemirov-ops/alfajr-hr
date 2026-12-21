@@ -42,19 +42,18 @@ declare n text := sl_norm_name(txt); r uuid; cnt int; best int; begin
           or sl_name_key(n) in (sl_name_key(p.first_name), sl_name_key(p.last_name), sl_name_key(p.first_name||' '||p.last_name)));
   if cnt = 1 then return r; end if;
   if cnt > 1 then return null; end if;
-  -- 2) похоже: каждое слово сообщения против имени и фамилии
+  -- 2) похоже: каждое слово сообщения против имени и фамилии.
+  -- Допуск зависит от длины слова: до 5 букв — 1 отличие, 6–8 — 2, от 9 — 3 («rakhimjanofff» ≈ Rahimjonov)
   with c as (
-    select p.id, min(levenshtein(sl_name_key(w), sl_name_key(nm))) d
+    select p.id, levenshtein(sl_name_key(w), sl_name_key(nm)) d, length(sl_name_key(w)) wl
       from hr_profiles p, unnest(string_to_array(n, ' ') || replace(n, ' ', '')) w,
            unnest(array[p.first_name, p.last_name] || regexp_split_to_array(regexp_replace(p.first_name, '([a-z])([A-Z])', '\1 \2', 'g'), ' ')) nm
-     where p.role='employee' and coalesce(p.status,'active')='active' and length(w) >= 4 and nm is not null
-     group by p.id),
-  m as (select min(d) b from c)
-  select m.b, (select count(*) from c where c.d=m.b), (select min(c.id::text) from c where c.d=m.b)::uuid
+     where p.role='employee' and coalesce(p.status,'active')='active' and length(w) >= 4 and nm is not null),
+  ok as (select id, min(d) d from c where d <= case when wl >= 9 then 3 when wl >= 6 then 2 else 1 end group by id),
+  m as (select min(d) b from ok)
+  select m.b, (select count(*) from ok where ok.d=m.b), (select min(ok.id::text) from ok where ok.d=m.b)::uuid
     into best, cnt, r from m;
-  -- берём самое похожее имя, если оно одно: до 2 отличий, для длинных имён (8+ букв) — до 3
-  if best is null or best > 3 then return null; end if;
-  if cnt = 1 and (best <= 2 or length(sl_name_key(n)) >= 8) then return r; end if;
+  if best is not null and cnt = 1 then return r; end if;
   return null; end $$;
 
 -- продавец: код → соответствия имён → имя/фамилия из HR (и то же без слов «menejer», «sotuvchi»…)
