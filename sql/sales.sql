@@ -778,7 +778,7 @@ begin
   if array_length(errs,1) > 0 then
     update sl_telegram_events set status='invalid', kind=v_kind, parsed=kv, error=array_to_string(errs,'; ') where id=ev.id;
     perform sl_log('telegram','error','Некорректное сообщение: '||array_to_string(errs,'; '), jsonb_build_object('event_id',ev.id,'message_id',ev.message_id));
-    perform sl_notify_ceo('Ошибка в сообщении о продаже', 'Сообщение '||ev.message_id||': '||array_to_string(errs,'; '), '#/s-integrations');
+    if ev.status is distinct from 'invalid' then perform sl_notify_ceo('Ошибка в сообщении о продаже', 'Сообщение '||ev.message_id||': '||array_to_string(errs,'; '), '#/s-integrations'); end if;
     if emp is not null then
       select t.rop_id into rop from sl_members m join sl_teams t on t.id=m.team_id where m.employee_id=emp;
       if rop is not null then perform sl_notify(rop, 'Ошибка в сообщении о продаже', 'Сообщение '||ev.message_id||': '||array_to_string(errs,'; '), '#/s-history'); end if;
@@ -789,7 +789,7 @@ begin
   if emp is null and not mkt then
     update sl_telegram_events set status='unknown_operator', kind=v_kind, parsed=kv || jsonb_build_object('seller', who), error='Сотрудник «'||who||'» не найден' where id=ev.id;
     perform sl_log('telegram','error','Продавец не найден: '||who, jsonb_build_object('event_id',ev.id));
-    perform sl_notify_ceo('Продавец не распознан', '«'||who||'» не найден. Привяжите имя к сотруднику: Продажи → Настройки → Соответствия имён. Продажа учтётся автоматически.', '#/s-settings?tab=aliases');
+    if ev.status is distinct from 'unknown_operator' then perform sl_notify_ceo('Продавец не распознан', '«'||who||'» не найден. Привяжите имя к сотруднику: Продажи → Настройки → Соответствия имён. Продажа учтётся автоматически.', '#/s-settings?tab=aliases'); end if;
     return jsonb_build_object('status','unknown_operator','event_id',ev.id,'seller',who);
   end if;
 
