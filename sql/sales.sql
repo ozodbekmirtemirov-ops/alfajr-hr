@@ -671,12 +671,12 @@ begin
         when k in ('sale id','saleid','id продажи','продажа id','original sale id','id исходной продажи','исходная продажа') then 'sale_id'
         when k in ('gift id','giftid','hadya id','id подарка','id хадия') then 'gift_id'
         when k in ('refund id','refundid','id возврата') then 'refund_id'
-        when k in ('operator','оператор','менеджер','sotuvchi','продавец','seller') then 'operator'
+        when k in ('operator','оператор','менеджер','sotuvchi','продавец','seller','продал','продала') then 'operator'
         when k in ('responsible','ответственный','masul','masʼul') then 'responsible'
-        when k in ('client','клиент','customer','mijoz ismi','mijoz','mijoz nomi') then 'client'
-        when k in ('phone','телефон','mijoz raqami','raqam','telefon') then 'phone'
+        when k in ('client','клиент','customer','mijoz ismi','mijoz','mijoz nomi','имя','имя клиента') then 'client'
+        when k in ('phone','телефон','mijoz raqami','raqam','telefon','номер клиента','номер') then 'phone'
         when k in ('product','продукт','товар','услуга','joynamoz turi','joynamoz','mahsulot','maxsulot') then 'product'
-        when k in ('amount','сумма','price','цена','стоимость','umumiy narx','narx','umumiy summa') then 'amount'
+        when k in ('amount','сумма','price','цена','стоимость','umumiy narx','narx','umumiy summa','общий итог','итог') then 'amount'
         when k in ('currency','валюта') then 'currency'
         when k in ('date','дата','sana') then 'date'
         when k in ('crm deal id','crm id','deal id','сделка','id сделки','amocrm') then 'crm_deal_id'
@@ -684,13 +684,16 @@ begin
         when k in ('tolov shakli','to lov shakli','оплата','способ оплаты','payment') then 'payment'
         when k in ('qoshimcha mahsulotlar','qoshimcha mahsulot','qoshimcha maxsulot','qoshimcha maxsulotlar','дополнительно') then 'extras'
         when k in ('vaucher','vaucer','voucher','ваучер','vauchеr') then 'voucher'
-        when k in ('istochnik','источник','manba') then 'source'
+        when k in ('istochnik','источник','manba','клиент из') then 'source'
         when k in ('filial','филиал') then 'branch'
         when k in ('kimga','кому') then 'recipient'
         when k in ('dostavka','доставка','yetkazib berish') then 'delivery'
         else null end;
       lastk := k;
       if k is not null and v<>'' and v<>'-' then kv := kv || jsonb_build_object(k, v); end if;
+    elsif ln ~ '^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}$' then
+      -- дата отдельной строкой без «Sana:»
+      if not kv ? 'date' then kv := kv || jsonb_build_object('date', ln); end if;
     elsif lastk is not null then
       -- продолжение предыдущего поля на новой строке (например второй номер телефона)
       kv := kv || jsonb_build_object(lastk, btrim(coalesce(kv->>lastk,'')||case when lastk='product' then ' + ' else ' ' end||ln));
@@ -714,7 +717,7 @@ begin
     return jsonb_build_object('status','ignored','reason','not_a_sale_message','event_id',ev.id);
   end if;
   -- Hadya: «To'lov shakli: Hadya» или «Operator/Sotuvchi: Хадия»
-  if v_kind='sale' and (lower(coalesce(kv->>'payment','')) ~ '(hadya|hadiya|хадия|хадья|sovga|подарок)'
+  if v_kind='sale' and (lower(coalesce(kv->>'payment','')||' '||coalesce(kv->>'amount','')) ~ '(hadya|hadiya|хадия|хадья|sovga|подарок)'
                         or lower(coalesce(kv->>'operator','')) in ('hadya','хадия','hadiya','хадья')) then
     v_kind := 'gift'; is_hadya := true;
     if kv ? 'sale_id' and not kv ? 'gift_id' then kv := kv || jsonb_build_object('gift_id', kv->>'sale_id'); end if;
@@ -725,15 +728,16 @@ begin
   prod := kv->>'product';
   if prod is not null then
     -- «Premium (1)», «Premium 1ta», «Premium 4ta (2+2)», несколько строк «Premium eco(1) / Premium (1)»: количество = сумма
-    if prod ~* '\d+\s*(ta|шт|dona)\M' then
-      select sum(x[1]::int) into qty from regexp_matches(prod, '(\d+)\s*(?:ta|шт|dona)\M', 'gi') x;
+    if prod ~* '\d+\s*(ta|шт|sht|dona)\M' then
+      select sum(x[1]::int) into qty from regexp_matches(prod, '(\d+)\s*(?:ta|шт|sht|dona)\M', 'gi') x;
     elsif prod ~ '\(\s*\d+\s*\)' then
       select sum(x[1]::int) into qty from regexp_matches(prod, '\(\s*(\d+)\s*\)', 'g') x;
     end if;
     prod := regexp_replace(prod, '\(\s*[\d\s+]+\s*\)', ' ', 'g');
-    prod := regexp_replace(prod, '\d+\s*(ta|шт|dona)\M', ' ', 'gi');
+    prod := regexp_replace(prod, '\d+\s*(ta|шт|sht|dona)\M', ' ', 'gi');
     prod := btrim(regexp_replace(prod, '\s+', ' ', 'g'));
     prod := btrim(regexp_replace(prod, '^\+|\+$', '', 'g'));
+    prod := btrim(regexp_replace(prod, '^(joynamoz|жойнамоз)\s+', '', 'i'));
   end if;
 
   extid := case v_kind when 'sale' then kv->>'sale_id' when 'gift' then kv->>'gift_id' else kv->>'refund_id' end;
@@ -768,9 +772,11 @@ begin
     end if;
   end if;
 
-  dt := sl_parse_date(kv->>'date');
-  if kv->>'date' is null then errs := errs || (case when fmt='alfajr' then 'Sana' else 'Date' end || ': отсутствует');
-  elsif dt is null then errs := errs || ((case when fmt='alfajr' then 'Sana' else 'Date' end) || ': некорректно «'||(kv->>'date')||'» (нужно 06.12.2026)');
+  -- дата продажи = день, когда отчёт отправлен в группу (так считает архив); «Sana» — если даты сообщения нет
+  dt := coalesce((ev.msg_date at time zone 'Asia/Tashkent')::date, sl_parse_date(kv->>'date'));
+  if kv->>'date' is null and ev.msg_date is not null then null;
+  elsif kv->>'date' is null then errs := errs || (case when fmt='alfajr' then 'Sana' else 'Date' end || ': отсутствует');
+  elsif dt is null or (ev.msg_date is null and sl_parse_date(kv->>'date') is null) then errs := errs || ((case when fmt='alfajr' then 'Sana' else 'Date' end) || ': некорректно «'||(kv->>'date')||'» (нужно 06.12.2026)');
   elsif dt > (now() at time zone 'Asia/Tashkent')::date + 1 then errs := errs || 'Дата в будущем'::text; end if;
   if kv->>'crm_deal_id' is not null then
     begin deal := regexp_replace(kv->>'crm_deal_id','\D','','g')::bigint; exception when others then errs := errs || 'CRM Deal ID: некорректно'::text; end;
