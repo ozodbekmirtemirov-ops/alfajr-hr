@@ -632,7 +632,11 @@ end $$;
 create or replace function public.sl_parse_money(s text, out amt numeric, out cur text) language plpgsql immutable as $$
 declare x text := lower(coalesce(s,'')); begin
   cur := case when x ~ '(\$|usd|dollar|доллар)' then 'USD' when x ~ '(so.?m|сум|sum|uzs)' then 'UZS' else null end;
-  amt := sl_parse_amount(x);
+  -- берём одно число: рядом со знаком валюты («150$ 200k paynet» → 150, «270$ Vaucher:30$» → 270), иначе первое
+  amt := sl_parse_amount(coalesce(
+    (regexp_match(x, '(\d[\d\s.,]*?)\s*(\$|usd|dollar|доллар|so.?m|сум|sum|uzs)'))[1],
+    (regexp_match(x, '\$\s*(\d[\d.,]*)'))[1],
+    (regexp_match(x, '(\d[\d\s.,]*)'))[1]));
   if cur is null and amt is not null then cur := case when amt >= 10000 then 'UZS' else 'USD' end; end if;
 end $$;
 
@@ -693,6 +697,11 @@ begin
     end if;
   end loop;
 
+  -- «Umumiy narx:270$ Vaucher:30$» в одной строке
+  if kv->>'amount' ~* 'vau?[cs]h?er\s*:' then
+    if not kv ? 'voucher' then kv := kv || jsonb_build_object('voucher', btrim((regexp_match(kv->>'amount', 'vau?[cs]h?er\s*:\s*(.*)$', 'i'))[1])); end if;
+    kv := kv || jsonb_build_object('amount', btrim(regexp_replace(kv->>'amount', '\s*vau?[cs]h?er\s*:.*$', '', 'i')));
+  end if;
   fmt := case when head in ('ALFAJR','ALFAJRPREMIUM','ALFAJRPREMIUMBRAND') then 'alfajr' else 'template' end;
   v_kind := case
     when head in ('SALE','ПРОДАЖА','SAVDO') then 'sale'
