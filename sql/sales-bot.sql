@@ -17,7 +17,7 @@ create policy hr_tg_links_admin on public.hr_tg_links for select to authenticate
 
 -- нормализация имени: регистр, пробелы, разные апострофы (O‘ktamova = O'ktamova)
 create or replace function public.sl_norm_name(t text) returns text language sql immutable as
-$$ select lower(btrim(regexp_replace(regexp_replace(coalesce(t,''), '[‘’`ʻʼ´]', '''', 'g'), '\s+', ' ', 'g'))) $$;
+$$ select lower(btrim(regexp_replace(regexp_replace(replace(coalesce(t,''),'@',''), '[‘’`ʻʼ´]', '''', 'g'), '\s+', ' ', 'g'))) $$;
 
 -- поиск по имени/фамилии сотрудника: «Iroda», «Ochilova», «Iroda Ochilova», «Ochilova Iroda».
 -- Сначала точное совпадение, затем похожее написание (Poshshojon ≈ Poshshajon: o/a, x/h, q/k, двойные буквы, 1–2 опечатки).

@@ -749,6 +749,7 @@ begin
   if v_kind='sale' and who is null then errs := errs || (case when fmt='alfajr' then 'Sotuvchi' else 'Operator' end || ': отсутствует'); end if;
   if v_kind='gift' and who is null then errs := errs || (case when fmt='alfajr' then 'Sotuvchi' else 'Responsible' end || ': нет ответственного сотрудника'); end if;
   if fmt='template' and v_kind in ('sale','gift') and kv->>'client' is null then errs := errs || 'Client: отсутствует'::text; end if;
+  if prod is null and kv->>'extras' is not null and lower(kv->>'extras') !~ '^(yoq|yo.q|нет|-)$' then prod := kv->>'extras'; end if;
   if v_kind in ('sale','gift') and prod is null then errs := errs || (case when fmt='alfajr' then 'Joynamoz turi' else 'Product' end || ': отсутствует'); end if;
   if v_kind='refund' and kv->>'sale_id' is null then errs := errs || 'Sale ID (исходная продажа): отсутствует'::text; end if;
 
