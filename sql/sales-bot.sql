@@ -20,15 +20,34 @@ create or replace function public.sl_norm_name(t text) returns text language sql
 $$ select lower(btrim(regexp_replace(regexp_replace(coalesce(t,''), '[‘’`ʻʼ´]', '''', 'g'), '\s+', ' ', 'g'))) $$;
 
 -- поиск по имени/фамилии сотрудника: «Iroda», «Ochilova», «Iroda Ochilova», «Ochilova Iroda».
--- Возвращает сотрудника, только если совпадение ОДНО (двух «Iroda» — не угадываем).
-create or replace function public.sl_resolve_by_name(txt text) returns uuid language plpgsql stable security definer set search_path=public as $$
-declare n text := sl_norm_name(txt); r uuid; c int; begin
+-- Сначала точное совпадение, затем похожее написание (Poshshojon ≈ Poshshajon: o/a, x/h, q/k, двойные буквы, 1–2 опечатки).
+-- Возвращает сотрудника, только если подходящий ОДИН — двух похожих не угадываем, а спрашиваем CEO в боте.
+create extension if not exists fuzzystrmatch with schema extensions;
+create or replace function public.sl_name_key(t text) returns text language sql immutable as
+$$ select translate(regexp_replace(replace(sl_norm_name(t), '''', ''), '(.)\1+', '\1', 'g'), 'oxq', 'ahk') $$;
+create or replace function public.sl_resolve_by_name(txt text) returns uuid language plpgsql stable security definer set search_path=public, extensions as $$
+declare n text := sl_norm_name(txt); r uuid; cnt int; best int; begin
   if n = '' then return null; end if;
-  select count(*), min(p.id::text)::uuid into c, r from hr_profiles p
+  -- 1) точно
+  select count(*), min(p.id::text)::uuid into cnt, r from hr_profiles p
    where p.role='employee' and coalesce(p.status,'active')='active'
      and n in (sl_norm_name(p.first_name), sl_norm_name(p.last_name),
                sl_norm_name(p.first_name||' '||p.last_name), sl_norm_name(p.last_name||' '||p.first_name));
-  if c = 1 then return r; end if;
+  if cnt = 1 then return r; end if;
+  if cnt > 1 then return null; end if;
+  -- 2) похоже: каждое слово сообщения против имени и фамилии
+  with c as (
+    select p.id, min(levenshtein(sl_name_key(w), sl_name_key(nm))) d
+      from hr_profiles p, unnest(string_to_array(n, ' ') || replace(n, ' ', '')) w,
+           unnest(array[p.first_name, p.last_name] || regexp_split_to_array(regexp_replace(p.first_name, '([a-z])([A-Z])', '\1 \2', 'g'), ' ')) nm
+     where p.role='employee' and coalesce(p.status,'active')='active' and length(w) >= 4 and nm is not null
+     group by p.id),
+  m as (select min(d) b from c)
+  select m.b, (select count(*) from c where c.d=m.b), (select min(c.id::text) from c where c.d=m.b)::uuid
+    into best, cnt, r from m;
+  -- допускаем 1 отличие, для длинных имён (7+ букв) — 2
+  if best is null or best > 2 then return null; end if;
+  if cnt = 1 and (best <= 1 or length(sl_name_key(n)) >= 7) then return r; end if;
   return null; end $$;
 
 -- продавец: код → соответствия имён → имя/фамилия из HR (и то же без слов «menejer», «sotuvchi»…)
