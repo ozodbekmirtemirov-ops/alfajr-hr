@@ -84,7 +84,7 @@ create table if not exists public.sl_operations(
   id uuid primary key default gen_random_uuid(),
   type text not null check (type in ('sale','gift','refund')),
   ext_id text not null,                      -- Sale ID / Gift ID / Refund ID из сообщения
-  employee_id uuid not null references public.hr_profiles(id),
+  employee_id uuid references public.hr_profiles(id),   -- null: подарок от маркетинга (блогеру)
   team_id uuid references public.sl_teams(id) on delete set null,   -- команда на момент операции
   client_name text,
   client_phone text,
@@ -641,7 +641,7 @@ create or replace function public.sl__tg_process(p_ev uuid) returns jsonb langua
 declare
   ev sl_telegram_events; ln text; head text; k text; v text; lastk text; kv jsonb := '{}'; v_kind text; fmt text;
   errs text[] := '{}'; emp uuid; who text; amt numeric; dt date; cur text; extid text; deal bigint; qty int; prod text;
-  orig sl_operations; op sl_operations; allowed text[]; rop uuid; is_hadya boolean := false; vamt numeric; vcur text; fp text;
+  orig sl_operations; op sl_operations; allowed text[]; rop uuid; is_hadya boolean := false; vamt numeric; vcur text; fp text; mkt boolean := false;
 begin
   select * into ev from sl_telegram_events where id=p_ev for update;
   foreach ln in array regexp_split_to_array(replace(coalesce(ev.raw_text,''), E'\r', ''), E'\n') loop
@@ -767,7 +767,9 @@ begin
     begin deal := regexp_replace(kv->>'crm_deal_id','\D','','g')::bigint; exception when others then errs := errs || 'CRM Deal ID: некорректно'::text; end;
   end if;
 
-  if v_kind in ('sale','gift') and who is not null then emp := sl_resolve_seller(who); end if;
+  -- «Marketing hadya» — подарок блогеру от маркетинга: без продавца, отдельно от продаж
+  mkt := v_kind='gift' and lower(coalesce(who,'')||' '||coalesce(kv->>'payment','')) ~ '(marketing|marketolog|маркетинг|blog|блог)';
+  if v_kind in ('sale','gift') and who is not null and not mkt then emp := sl_resolve_seller(who); end if;
   if v_kind='refund' and kv->>'sale_id' is not null then
     select * into orig from sl_operations where type='sale' and ext_id=btrim(kv->>'sale_id');
     if orig.id is null then errs := errs || ('Sale ID: продажа «'||(kv->>'sale_id')||'» не найдена'); else emp := orig.employee_id; end if;
@@ -784,7 +786,7 @@ begin
     return jsonb_build_object('status','invalid','errors',to_jsonb(errs),'event_id',ev.id);
   end if;
 
-  if emp is null then
+  if emp is null and not mkt then
     update sl_telegram_events set status='unknown_operator', kind=v_kind, parsed=kv || jsonb_build_object('seller', who), error='Сотрудник «'||who||'» не найден' where id=ev.id;
     perform sl_log('telegram','error','Продавец не найден: '||who, jsonb_build_object('event_id',ev.id));
     perform sl_notify_ceo('Продавец не распознан', '«'||who||'» не найден. Привяжите имя к сотруднику: Продажи → Настройки → Соответствия имён. Продажа учтётся автоматически.', '#/s-settings?tab=aliases');
@@ -814,7 +816,7 @@ begin
     insert into sl_operations(type, ext_id, employee_id, client_name, client_phone, product_name, amount, currency, op_date, crm_deal_id, original_id, reason, source, tg_event_id, created_by,
                               quantity, payment_method, extras, source_channel, branch, recipient, delivery, voucher_amount, voucher_currency, fingerprint)
     values (v_kind, btrim(extid), emp, kv->>'client', kv->>'phone', prod, amt, cur, dt,
-            case when v_kind='sale' then deal end, orig.id, kv->>'reason', 'telegram', ev.id, null,
+            case when v_kind='sale' then deal end, orig.id, coalesce(kv->>'reason', case when mkt then 'Маркетинг: подарок блогеру' end), 'telegram', ev.id, null,
             coalesce(qty, case when v_kind in ('sale','gift') then 1 end), kv->>'payment', kv->>'extras', kv->>'source', kv->>'branch', kv->>'recipient', kv->>'delivery',
             vamt, vcur, case when v_kind in ('sale','gift') then fp end)
     returning * into op;
@@ -1258,3 +1260,6 @@ grant select on public.hr_profiles to service_role;
 grant select, insert on public.hr_notifications to service_role;
 grant select on public.hr_settings to service_role;
 grant insert on public.hr_audit_logs to service_role;
+
+-- подарки маркетинга (блогерам) не привязаны к продавцу
+alter table public.sl_operations alter column employee_id drop not null;

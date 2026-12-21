@@ -52,9 +52,9 @@ declare n text := sl_norm_name(txt); r uuid; cnt int; best int; begin
   m as (select min(d) b from c)
   select m.b, (select count(*) from c where c.d=m.b), (select min(c.id::text) from c where c.d=m.b)::uuid
     into best, cnt, r from m;
-  -- допускаем 1 отличие, для длинных имён (7+ букв) — 2
-  if best is null or best > 2 then return null; end if;
-  if cnt = 1 and (best <= 1 or length(sl_name_key(n)) >= 7) then return r; end if;
+  -- берём самое похожее имя, если оно одно: до 2 отличий, для длинных имён (8+ букв) — до 3
+  if best is null or best > 3 then return null; end if;
+  if cnt = 1 and (best <= 2 or length(sl_name_key(n)) >= 8) then return r; end if;
   return null; end $$;
 
 -- продавец: код → соответствия имён → имя/фамилия из HR (и то же без слов «menejer», «sotuvchi»…)
