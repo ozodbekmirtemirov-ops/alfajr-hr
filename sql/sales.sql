@@ -653,6 +653,8 @@ begin
     if ln='' then continue; end if;
     if head is null then
       head := upper(regexp_replace(ln, '[^[:alpha:]]', '', 'g'));
+      -- заголовок с припиской («Alfajr  1+1 aksiyada»): это отчёт, если ниже есть цена и продавец
+      if head like 'ALFAJR%' and position(':' in ln)=0 and ev.raw_text ~* 'umumiy\s*narx' and ev.raw_text ~* 'sotuvchi' then head := 'ALFAJR'; end if;
       if position(':' in ln) > 0 and lower(ln) ~ '^\s*(joynamoz|sotuvchi|umumiy|to.?lov|mijoz|sana|vaucher|filial|istochnik)' then head := 'ALFAJR'; else continue; end if;
     end if;
     if lastk is null and position(':' in ln) = 0 then
@@ -867,7 +869,7 @@ declare v_chat bigint := (p->>'chat_id')::bigint; v_msg bigint := (p->>'message_
     select * into ev from sl_telegram_events where chat_id=v_chat and message_id=v_msg;
     if v_edited then
       -- исправленное сообщение: если оно ещё не было учтено (ошибка/не найден продавец) — обрабатываем заново
-      if ev.status in ('invalid','unknown_operator') then
+      if ev.status in ('invalid','unknown_operator','ignored') then
         update sl_telegram_events set raw_text=v_text where id=ev.id;
         return sl__tg_process(ev.id);
       end if;
