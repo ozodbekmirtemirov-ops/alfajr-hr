@@ -152,7 +152,7 @@ declare base text; begin
   if base='' then base := 'https://qhxiuvmekzqghdizfkna.supabase.co/functions/v1'; end if;
   create extension if not exists pg_net;
   perform cron.unschedule(jobid) from cron.job where jobname='mk_ig_sync';
-  perform cron.schedule('mk_ig_sync', '7 */2 * * *', format($c$select net.http_post(url:=%L, headers:=jsonb_build_object('Content-Type','application/json','x-cron-key',(select value from public.sl_secrets where key='cron_key')), body:='{"action":"sync"}'::jsonb, timeout_milliseconds:=150000)$c$, base||'/mk-instagram'));
+  perform cron.schedule('mk_ig_sync', '7 */2 * * *', format($c$select net.http_post(url:=%L, headers:=jsonb_build_object('Content-Type','application/json','Authorization','Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFoeGl1dm1la3pxZ2hkaXpma25hIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUxOTA5NTEsImV4cCI6MjExMDc2Njk1MX0.AWZpSF1G4qTFpsti0yHMUz8b1ERqE62MDjlihgdOHRE','x-cron-key',(select value from public.sl_secrets where key='cron_key')), body:='{"action":"sync"}'::jsonb, timeout_milliseconds:=150000)$c$, base||'/mk-instagram'));
   return 'ok'; end $$;
 revoke all on function public.mk_connect(text,text,text), public.mk_disconnect(), public.mk_schedule() from public, anon;
 grant execute on function public.mk_connect(text,text,text), public.mk_disconnect(), public.mk_schedule(), public.mk_connected(), public.mk_my_role(), public.mk_is_lead() to authenticated;
