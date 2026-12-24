@@ -150,6 +150,7 @@ declare base text; begin
   if auth.uid() is not null and not hr_is_admin() then raise exception 'Только CEO'; end if;
   base := coalesce(sl_setting('functions_url','null')#>>'{}', '');
   if base='' then base := 'https://qhxiuvmekzqghdizfkna.supabase.co/functions/v1'; end if;
+  create extension if not exists pg_net;
   perform cron.unschedule(jobid) from cron.job where jobname='mk_ig_sync';
   perform cron.schedule('mk_ig_sync', '7 */2 * * *', format($c$select net.http_post(url:=%L, headers:=jsonb_build_object('Content-Type','application/json','x-cron-key',(select value from public.sl_secrets where key='cron_key')), body:='{"action":"sync"}'::jsonb, timeout_milliseconds:=150000)$c$, base||'/mk-instagram'));
   return 'ok'; end $$;

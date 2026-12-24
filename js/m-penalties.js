@@ -85,14 +85,6 @@
     const progSum = {}; (prog || []).forEach((x) => { progSum[x.goal_id] = (progSum[x.goal_id] || 0) + Number(x.value || 0); });
     const hasRew = {}; (grew || []).forEach((x) => { hasRew[x.goal_id] = true; });
 
-    // optional external KPI summary (A4) for pending bonus
-    const ext = {};
-    if (typeof HR.kpiSummary === 'function') {
-      await Promise.all(uids.map(async (u) => {
-        try { const r = await HR.kpiSummary(u, ym); const v = r && (r.pending ?? r.pendingReward ?? r.kpiPending); if (typeof v === 'number' && isFinite(v)) ext[u] = v; } catch (e) { /* fall back to own computation */ }
-      }));
-    }
-
     uids.forEach((u) => {
       const p = pmap[u] || {};
       const base = Number(p.salary) || 0;
@@ -115,7 +107,7 @@
       });
       const gTitle = {}; (goals || []).forEach((g) => { gTitle[g.id] = g.title; });
       pendList.forEach((x) => { if (!x.title) x.title = gTitle[x.goal_id] || 'KPI'; });
-      const kpiPending = ext[u] != null ? ext[u] : pendList.reduce((s, x) => s + x.amount, 0);
+      const kpiPending = pendList.reduce((s, x) => s + x.amount, 0);
       const myPen = (pen || []).filter((x) => x.employee_id === u);
       const deductions = myPen.reduce((s, x) => s + Number(x.amount || 0), 0);
       const total = Math.round((prorated + kpiConfirmed - deductions) * 100) / 100;
@@ -134,6 +126,7 @@
     return out;
   }
 
+  HR.salaryCalcMany = (uids, ym) => calcMany(uids, ym || HR.ym());
   HR.salaryCalc = async function (uid, ym) {
     ym = ym || HR.ym();
     const r = await calcMany([uid], ym);

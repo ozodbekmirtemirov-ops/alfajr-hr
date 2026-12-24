@@ -145,3 +145,7 @@ grant execute on function public.sl_bot_link_phone(bigint,text,text), public.sl_
 do $$ declare e record; begin
   for e in select id from sl_telegram_events where status='unknown_operator' order by created_at loop perform sl__tg_process(e.id); end loop;
 end $$;
+
+-- внутренние функции: не вызываются из браузера
+revoke all on function public.sl_ensure_member(uuid), public.sl_resolve_by_name(text), public.sl_resolve_seller(text), public.sl_resolve_employee(text) from public, anon, authenticated;
+grant execute on function public.sl_ensure_member(uuid), public.sl_resolve_by_name(text), public.sl_resolve_seller(text), public.sl_resolve_employee(text) to service_role;

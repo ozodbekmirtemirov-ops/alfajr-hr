@@ -872,7 +872,9 @@ declare v_chat bigint := (p->>'chat_id')::bigint; v_msg bigint := (p->>'message_
         return sl__tg_process(ev.id);
       end if;
       perform sl_log('telegram','warn','Сообщение отредактировано в Telegram — учтённая продажа не изменена. Исправление делает CEO в приложении.', jsonb_build_object('event_id',ev.id,'new_text',v_text));
-      if ev.status='accepted' then perform sl_notify_ceo('Продажа изменена в Telegram', 'Сообщение '||v_msg||' отредактировали. В системе осталась исходная версия — при необходимости исправьте вручную.', '#/s-history'); end if;
+      if ev.status='accepted' and exists(select 1 from unnest(array['umumiy\s*narx','sotuvchi','to\W?lov\s*shakli','joynamoz\s*turi']) k
+        where lower(regexp_replace(coalesce(substring(ev.raw_text from '(?i)'||k||'[^\n]*'),''),'\s','','g')) is distinct from lower(regexp_replace(coalesce(substring(v_text from '(?i)'||k||'[^\n]*'),''),'\s','','g')))
+      then perform sl_notify_ceo('Продажа изменена в Telegram', 'Сообщение '||v_msg||' отредактировали. В системе осталась исходная версия — при необходимости исправьте вручную.', '#/s-history'); end if;
       return jsonb_build_object('status','edited','event_id',ev.id);
     end if;
     perform sl_log('telegram','info','Повторная доставка того же сообщения — пропущено', jsonb_build_object('event_id',ev.id));

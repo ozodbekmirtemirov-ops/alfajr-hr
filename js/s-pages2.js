@@ -118,7 +118,7 @@
   }
 
   /* ================= ВЫРУЧКА ================= */
-  SL.page('s-revenue', 'Финансовая аналитика', 'Единая модель: Net Sales = Gross Sales − Refunds. Hadya в выручку не входят.', async function (el) {
+  SL.page('s-revenue', 'Финансовая аналитика', 'Единая модель: Чистая выручка = сумма продаж − возвраты. Hadya в выручку не входят.', async function (el) {
     el.innerHTML = SL.filterBar({ team: true }) + '<div id="rB" class="mt"></div>';
     var draw = async function (r) {
       var box = el.querySelector('#rB'); box.innerHTML = U.skeleton(5);
@@ -131,8 +131,8 @@
       var mFrom = months[0] + '-01', md = await SL.loadOps(mFrom, HR.monthRange(ym).to);
       var mNet = months.map(function (mm) { var s = 0, rf = 0; md.forEach(function (x) { if (x.currency !== r.cur || x.op_date.slice(0, 7) !== mm || (emps && !emps[x.employee_id])) return; if (x.type === 'sale') s += +x.amount; if (x.type === 'refund') rf += +x.amount; }); return [s, rf]; });
       var days = SL.days(r.from, r.to), s = SL.series(d, days, r.cur, emps ? function (id) { return emps[id]; } : null);
-      box.innerHTML = '<div class="grid g4">' + U.stat('Gross Sales', SL.money(m.gross, r.cur)) + U.stat('Refunds', '<span class="neg">' + SL.money(m.refunds, r.cur) + '</span>', m.refundsCount + ' шт.') + U.stat('Net Sales', '<span class="pos">' + SL.money(m.net, r.cur) + '</span>') + U.stat('Average Check', m.avgCheck == null ? '—' : SL.money(m.avgCheck, r.cur)) +
-        U.stat('Sales Count', HR.fmt.num(m.sales)) + U.stat('Gift Count', HR.fmt.num(m.gifts), m.giftValue ? 'стоимость ' + SL.money(m.giftValue, r.cur) : '') + U.stat('Total Issued', HR.fmt.num(m.issued)) + U.stat('Доля возвратов', m.gross ? SL.pct(m.refunds / m.gross * 100) : '—') + '</div>' +
+      box.innerHTML = '<div class="grid g4">' + U.stat('Сумма продаж', SL.money(m.gross, r.cur)) + U.stat('Возвраты', '<span class="neg">' + SL.money(m.refunds, r.cur) + '</span>', m.refundsCount + ' шт.') + U.stat('Чистая выручка', '<span class="pos">' + SL.money(m.net, r.cur) + '</span>') + U.stat('Средний чек', m.avgCheck == null ? '—' : SL.money(m.avgCheck, r.cur)) +
+        U.stat('Количество продаж', HR.fmt.num(m.sales)) + U.stat('Подарки', HR.fmt.num(m.gifts), m.giftValue ? 'стоимость ' + SL.money(m.giftValue, r.cur) : '') + U.stat('Всего выдано', HR.fmt.num(m.issued)) + U.stat('Доля возвратов', m.gross ? SL.pct(m.refunds / m.gross * 100) : '—') + '</div>' +
         '<div class="grid g2 mt">' + U.card('<div id="r1"></div>', { title: 'Выручка по дням' }) + U.card('<div id="r2"></div>', { title: 'Возвраты по дням' }) + '</div>' +
         U.card('<div id="r3"></div>', { title: 'Сравнение месяцев, ' + r.cur, cls: 'mt' }) +
         '<div class="grid g2 mt">' + U.card('<div id="r4"></div>', { title: 'Revenue by Operator' }) + U.card('<div id="r5"></div>', { title: 'Revenue by Product' }) + '</div>' +
@@ -141,10 +141,10 @@
         '<div class="grid g2 mt">' + U.card('<div id="r8"></div>', { title: 'По источнику клиента' }) + U.card('<div id="r9"></div>', { title: 'По способу оплаты' }) + '</div>' +
         U.card('<div id="r10"></div>', { title: 'По филиалу', cls: 'mt' });
       var lab = days.map(SL.dlabel);
-      C.line(box.querySelector('#r1'), { labels: lab, series: [{ name: 'Gross', values: s.gross, color: '#B08D57' }, { name: 'Net', values: s.net, color: '#2E7D50' }] });
+      C.line(box.querySelector('#r1'), { labels: lab, series: [{ name: 'Продажи, сумма', values: s.gross, color: '#B08D57' }, { name: 'Чистая выручка', values: s.net, color: '#2E7D50' }] });
       C.bar(box.querySelector('#r2'), { labels: lab, series: [{ name: 'Возвраты', values: s.refunds, color: '#B5402F' }] });
-      C.bar(box.querySelector('#r3'), { labels: months.map(function (mm) { return SL.ymLabel(mm).slice(0, 3) + ' ' + mm.slice(2, 4); }), series: [{ name: 'Gross', values: mNet.map(function (x) { return x[0]; }), color: '#B08D57' }, { name: 'Refunds', values: mNet.map(function (x) { return x[1]; }), color: '#B5402F' }, { name: 'Net', values: mNet.map(function (x) { return x[0] - x[1]; }), color: '#2E7D50' }] });
-      var cols = function (l) { return [{ label: l, key: 'k' }, { label: 'Продажи', key: 'sales' }, { label: 'Gross', key: 'gross', render: function (x) { return SL.money(x.gross, r.cur); } }, { label: 'Возвраты', key: 'refunds', render: function (x) { return x.refunds ? '<span class="neg">' + SL.money(x.refunds, r.cur) + '</span>' : '—'; } }, { label: 'Net', key: 'net', render: function (x) { return SL.pm(x.net, r.cur); } }, { label: 'Hadya', key: 'gifts' }]; };
+      C.bar(box.querySelector('#r3'), { labels: months.map(function (mm) { return SL.ymLabel(mm).slice(0, 3) + ' ' + mm.slice(2, 4); }), series: [{ name: 'Продажи, сумма', values: mNet.map(function (x) { return x[0]; }), color: '#B08D57' }, { name: 'Возвраты', values: mNet.map(function (x) { return x[1]; }), color: '#B5402F' }, { name: 'Чистая выручка', values: mNet.map(function (x) { return x[0] - x[1]; }), color: '#2E7D50' }] });
+      var cols = function (l) { return [{ label: l, key: 'k' }, { label: 'Продажи', key: 'sales' }, { label: 'Продажи, сумма', key: 'gross', render: function (x) { return SL.money(x.gross, r.cur); } }, { label: 'Возвраты', key: 'refunds', render: function (x) { return x.refunds ? '<span class="neg">' + SL.money(x.refunds, r.cur) + '</span>' : '—'; } }, { label: 'Чистая выручка', key: 'net', render: function (x) { return SL.pm(x.net, r.cur); } }, { label: 'Hadya', key: 'gifts' }]; };
       U.table(box.querySelector('#r4'), { rows: grp(function (x) { return SL.name(ppl, x.employee_id); }), columns: cols('Оператор'), exportName: 'revenue_by_operator_' + r.from + '_' + r.to });
       U.table(box.querySelector('#r5'), { rows: grp(function (x) { return x.product_name; }), columns: cols('Продукт'), exportName: 'revenue_by_product_' + r.from + '_' + r.to });
       U.table(box.querySelector('#r6'), { rows: grp(function (x) { return tn[x.team_id]; }), columns: cols('Команда'), exportName: 'revenue_by_team_' + r.from + '_' + r.to });

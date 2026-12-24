@@ -199,9 +199,9 @@
 
   /* ---------- UI helpers ---------- */
   var ST = {
-    done: { l: 'Done', tone: 'ok', c: 'var(--ok)' },
-    on_track: { l: 'On Track', tone: 'info', c: 'var(--info)' },
-    behind: { l: 'Behind Schedule', tone: 'bad', c: 'var(--bad)' },
+    done: { l: 'Выполнено', tone: 'ok', c: 'var(--ok)' },
+    on_track: { l: 'По плану', tone: 'info', c: 'var(--info)' },
+    behind: { l: 'Отстаёт', tone: 'bad', c: 'var(--bad)' },
     failed: { l: 'Не выполнено', tone: 'bad', c: 'var(--bad)' },
     insufficient_data: { l: 'Недостаточно данных', tone: '', c: 'var(--t3)' }
   };

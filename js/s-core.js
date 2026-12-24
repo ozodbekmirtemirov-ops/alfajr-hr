@@ -12,7 +12,7 @@
 
   /* ---------- навигация по ролям ---------- */
   var NAV = [
-    ['s-dashboard', 'home', 's_dash', 'Sales Dashboard', ['ceo', 'rop', 'operator']],
+    ['s-dashboard', 'home', 's_dash', 'Дашборд', ['ceo', 'rop', 'operator']],
     ['s-operators', 'users', 's_ops', 'Операторы', ['ceo', 'rop']],
     ['s-funnel', 'trend', 's_funnel', 'Воронка', ['ceo', 'rop', 'operator']],
     ['s-leaderboard', 'target', 's_lb', 'Рейтинг', ['ceo', 'rop', 'operator']],

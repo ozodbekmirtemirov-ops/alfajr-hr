@@ -144,11 +144,11 @@
     const rec = d.sal.find(s => s.employee_id === p.id && s.period === ym);
     return { base, kpi: kpiOk, pending: kpiPend, deductions: ded, total: base + kpiOk - ded, record: rec || null, source: 'own' };
   }
-  async function salaryOf(p, ym, d) {
+  async function salaryOf(p, ym, d, pre) {
     const own = ownSalary(p, ym, d);
     if (typeof HR.salaryCalc === 'function') {
       try {
-        const r = await HR.salaryCalc(p.id, ym);
+        const r = pre && pre[p.id] ? pre[p.id] : await HR.salaryCalc(p.id, ym);
         const tot = r && (num(r.total) ?? num(r.estimated) ?? num(r.net));
         if (tot != null) return { base: num(r.base) ?? own.base, kpi: num(r.kpi) ?? num(r.kpiConfirmed) ?? own.kpi, pending: num(r.kpiPending) ?? num(r.pending) ?? own.pending, deductions: num(r.deductions) ?? own.deductions, total: tot, record: own.record, source: 'module' };
       } catch (e) { /* fall back */ }
@@ -327,10 +327,11 @@
     S.active = S.staff.filter(p => p.status === 'active');
     S.deptName = id => (S.depts.find(x => x.id === id) || {}).name || '—';
     S.sal = {};
-    await Promise.all(S.active.map(async p => { S.sal[p.id] = await salaryOf(p, ym, S.d); }));
+    let pre = null; if (typeof HR.salaryCalcMany === 'function') { try { pre = await HR.salaryCalcMany(S.active.map(p => p.id), ym); } catch (e) { pre = null; } }
+    await Promise.all(S.active.map(async p => { S.sal[p.id] = await salaryOf(p, ym, S.d, pre); }));
 
     host.innerHTML = `<div data-stats></div>
-      <div class="grid g2 mt">${U().card(`<div data-live></div>`, { title: t('in_office', 'Сейчас в офисе'), right: U().badge('LIVE', 'ok') })}${U().card(`<div data-mc></div>`, { title: t('mcomp', 'Monthly Comparison') + ' · ' + mLabel(prevYm) + ' → ' + mLabel(ym) })}</div>
+      <div class="grid g2 mt">${U().card(`<div data-live></div>`, { title: t('in_office', 'Сейчас в офисе'), right: U().badge('LIVE', 'ok') })}${U().card(`<div data-mc></div>`, { title: t('mcomp', 'Сравнение месяцев') + ' · ' + mLabel(prevYm) + ' → ' + mLabel(ym) })}</div>
       <div class="card mt" data-pan><h3>${t('analytics', 'Аналитика')}<span class="r small muted">${t('per_hint', 'период для графиков и таблицы')}</span></h3><div class="tbar">${U().period('30d')}</div><div data-an>${U().skeleton(4)}</div></div>`;
     drawStats(host, S);
     drawLive(host, S);
@@ -531,8 +532,8 @@
   /* ======================================================================
      NOTIFICATIONS
      ====================================================================== */
-  const CAT = { attendance: ['Посещаемость', 'info'], late: ['Опоздание', 'warn'], regulation: ['Регламент', 'brand'], task: ['Задача', 'brand'], kpi: ['KPI', 'info'], reward: ['Вознаграждение', 'ok'], salary: ['Зарплата', 'ok'], penalty: ['Штраф', 'bad'], camera: ['Камера', 'warn'], report: ['Отчёт', 'info'], system: ['Система', ''] };
-  const CAT_IC = { attendance: 'clock', late: 'clock', regulation: 'list', task: 'check', kpi: 'target', reward: 'sparkle', salary: 'wallet', penalty: 'alert', camera: 'camera', report: 'file', system: 'gear' };
+  const CAT = { attendance: ['Посещаемость', 'info'], late: ['Опоздание', 'warn'], regulation: ['Регламент', 'brand'], task: ['Задача', 'brand'], kpi: ['KPI', 'info'], reward: ['Вознаграждение', 'ok'], salary: ['Зарплата', 'ok'], penalty: ['Штраф', 'bad'], camera: ['Камера', 'warn'], report: ['Отчёт', 'info'], system: ['Система', ''], sales: ['Продажи', 'ok'] };
+  const CAT_IC = { attendance: 'clock', late: 'clock', regulation: 'list', task: 'check', kpi: 'target', reward: 'sparkle', salary: 'wallet', penalty: 'alert', camera: 'camera', report: 'file', system: 'gear', sales: 'trend' };
   const safeLink = l => (l && /^#\/[\w\-/?=&.%]*$/.test(l) ? l : null);
   function nRow(n) {
     const c = CAT[n.category] || [n.category || t('other', 'Прочее'), ''];

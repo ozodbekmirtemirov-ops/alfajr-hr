@@ -34,7 +34,7 @@
         if (!MK.ready) { el.innerHTML = head('Отдел маркетинга') + U.card(U.empty('Модуль ещё не подключён к базе', 'Нужно выполнить файл <b>sql/marketing.sql</b> в Supabase.' + (MK.err ? '<div class="small muted mt">' + esc(MK.err) + '</div>' : ''))); return; }
         if (!MK.role) { el.innerHTML = head('Отдел маркетинга') + U.card(U.empty('Вы не состоите в отделе маркетинга', 'Доступ выдаёт CEO: «Маркетинг → Настройки → Команда».')); return; }
         if (!MK.can(id)) { el.innerHTML = head('Нет доступа') + U.card(U.empty('Раздел недоступен для вашей роли', '')); return; }
-        el.innerHTML = head(title) + '<div id="kBody"></div>';
+        el.innerHTML = head(title) + '<div id="kBody">' + U.skeleton(5) + '</div>';
         await render(el.querySelector('#kBody'), ctx, el.querySelector('#kAct'));
       }
     });

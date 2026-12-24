@@ -5,7 +5,7 @@
   var C = U.chart;
 
   /* ================= DASHBOARD ================= */
-  SL.page('s-dashboard', function () { return SL.role === 'operator' ? 'Мой кабинет' : 'Sales Dashboard'; }, null, async function (el) {
+  SL.page('s-dashboard', function () { return SL.role === 'operator' ? 'Мой кабинет' : 'Дашборд продаж'; }, null, async function (el) {
     if (SL.role === 'operator') return myCabinet(el);
     el.innerHTML = SL.filterBar({ team: true }) + (SL.role === 'ceo' ? '<div id="dInt"></div>' : '') + '<div id="dKpi" class="mt"></div><div id="dCh"></div>';
     if (SL.role === 'ceo') intStrip(el.querySelector('#dInt'));
@@ -18,19 +18,19 @@
         var other = Object.keys(m.otherCur).filter(function (c) { return Math.abs(m.otherCur[c]) > 0; });
         k.innerHTML =
           '<div class="grid g4">' +
-          SL.kpi('Total Leads', HR.fmt.num(m.leads), SL.delta(m.leads, mp.leads), '#/s-funnel') +
-          SL.kpi('Processed Leads', HR.fmt.num(m.processed), m.leads ? SL.pct(m.processed / m.leads * 100) + ' от лидов' : '', '#/s-activity') +
-          SL.kpi('Unprocessed Leads', HR.fmt.num(m.unprocessed), '', '#/s-activity', m.unprocessed ? 'warnk' : '') +
-          SL.kpi('Total Sales', HR.fmt.num(m.sales), SL.delta(m.sales, mp.sales), '#/s-history?type=sale') +
-          SL.kpi('Conversion Rate', SL.pct(m.conversion), 'продажи / лиды', '#/s-funnel') +
-          SL.kpi('Gross Sales', SL.money(m.gross, r.cur), SL.delta(m.gross, mp.gross), '#/s-revenue') +
-          SL.kpi('Refunds', '<span class="neg">' + SL.money(m.refunds, r.cur) + '</span>', m.refundsCount + ' шт.', '#/s-history?type=refund') +
-          SL.kpi('Net Sales', '<span class="pos">' + SL.money(m.net, r.cur) + '</span>', SL.delta(m.net, mp.net), '#/s-revenue') +
-          SL.kpi('Average Check', m.avgCheck == null ? '—' : SL.money(m.avgCheck, r.cur), '', '#/s-revenue') +
-          SL.kpi('Total Gifts (Hadya)', HR.fmt.num(m.gifts), m.giftValue ? 'стоимость ' + SL.money(m.giftValue, r.cur) : 'не входят в выручку', '#/s-history?type=gift') +
-          SL.kpi('Total Issued', HR.fmt.num(m.issued), 'продажи + подарки', '#/s-history') +
-          SL.kpi('Completed Tasks', HR.fmt.num(m.tasksDone), '', '#/s-activity') +
-          SL.kpi('Overdue Tasks', '<span class="' + (m.tasksOverdue ? 'neg' : '') + '">' + HR.fmt.num(m.tasksOverdue) + '</span>', '', '#/s-activity') +
+          SL.kpi('Лиды', HR.fmt.num(m.leads), SL.delta(m.leads, mp.leads), '#/s-funnel') +
+          SL.kpi('Обработано лидов', HR.fmt.num(m.processed), m.leads ? SL.pct(m.processed / m.leads * 100) + ' от лидов' : '', '#/s-activity') +
+          SL.kpi('Не обработано', HR.fmt.num(m.unprocessed), '', '#/s-activity', m.unprocessed ? 'warnk' : '') +
+          SL.kpi('Продажи', HR.fmt.num(m.sales), SL.delta(m.sales, mp.sales), '#/s-history?type=sale') +
+          SL.kpi('Конверсия', SL.pct(m.conversion), 'продажи / лиды', '#/s-funnel') +
+          SL.kpi('Сумма продаж', SL.money(m.gross, r.cur), SL.delta(m.gross, mp.gross), '#/s-revenue') +
+          SL.kpi('Возвраты', '<span class="neg">' + SL.money(m.refunds, r.cur) + '</span>', m.refundsCount + ' шт.', '#/s-history?type=refund') +
+          SL.kpi('Чистая выручка', '<span class="pos">' + SL.money(m.net, r.cur) + '</span>', SL.delta(m.net, mp.net), '#/s-revenue') +
+          SL.kpi('Средний чек', m.avgCheck == null ? '—' : SL.money(m.avgCheck, r.cur), '', '#/s-revenue') +
+          SL.kpi('Подарки (Hadya)', HR.fmt.num(m.gifts), m.giftValue ? 'стоимость ' + SL.money(m.giftValue, r.cur) : 'не входят в выручку', '#/s-history?type=gift') +
+          SL.kpi('Всего выдано', HR.fmt.num(m.issued), 'продажи + подарки', '#/s-history') +
+          SL.kpi('Выполнено задач', HR.fmt.num(m.tasksDone), '', '#/s-activity') +
+          SL.kpi('Просрочено задач', '<span class="' + (m.tasksOverdue ? 'neg' : '') + '">' + HR.fmt.num(m.tasksOverdue) + '</span>', '', '#/s-activity') +
           '</div>' + (other.length ? '<p class="small muted">Также есть операции в других валютах: ' + other.map(function (c) { return SL.money(m.otherCur[c], c); }).join(', ') + ' — выберите валюту в фильтре, валюты не суммируются.</p>' : '');
         charts(el.querySelector('#dCh'), d, r, emps, m, mp);
       } catch (e) { k.innerHTML = U.card(U.empty('Ошибка загрузки', esc(e.message))); }
@@ -66,7 +66,7 @@
       U.card('<div id="c5"></div>', { title: 'Продажи каждого оператора' }) + U.card('<div id="c7"></div>', { title: 'Текущий период vs предыдущий' }) +
       '</div>' + U.card('<div id="c6"></div>', { title: 'Сравнение операторов', cls: 'mt' });
     C.bar(box.querySelector('#c1'), { labels: lab, series: [{ name: 'Продажи', values: s.sales }, { name: 'Hadya', values: s.gifts, color: '#3A6EA5' }], stacked: true });
-    C.line(box.querySelector('#c2'), { labels: lab, series: [{ name: 'Gross', values: s.gross, color: '#B08D57' }, { name: 'Net', values: s.net, color: '#2E7D50' }, { name: 'Возвраты', values: s.refunds, color: '#B5402F' }] });
+    C.line(box.querySelector('#c2'), { labels: lab, series: [{ name: 'Продажи, сумма', values: s.gross, color: '#B08D57' }, { name: 'Чистая выручка', values: s.net, color: '#2E7D50' }, { name: 'Возвраты', values: s.refunds, color: '#B5402F' }] });
     C.line(box.querySelector('#c3'), { labels: lab, series: [{ name: 'Конверсия', values: s.conv }], suffix: '%' });
     C.bar(box.querySelector('#c4'), { labels: lab, series: [{ name: 'Получено', values: s.leads, color: '#8C7F74' }, { name: 'Обработано', values: s.processed, color: '#6B4A35' }] });
     if (ops.length) C.bar(box.querySelector('#c5'), { labels: ops.map(function (id) { var n = SL.name(ppl, id).split(' '); return (n[0] || '').slice(0, 9) + (n[1] ? ' ' + n[1][0] + '.' : ''); }), series: [{ name: 'Продажи', values: ops.map(function (id) { return byOp[id].sales; }) }] });
@@ -74,7 +74,7 @@
     C.bar(box.querySelector('#c7'), { labels: ['Продажи', 'Лиды', 'Обработано', 'Hadya'], series: [{ name: 'Пред. период', values: [mp.sales, mp.leads, mp.processed, mp.gifts], color: '#C9B8A6' }, { name: 'Текущий', values: [m.sales, m.leads, m.processed, m.gifts], color: '#6B4A35' }] });
     U.table(box.querySelector('#c6'), {
       rows: ops.map(function (id) { var o = byOp[id]; return { id: id, name: SL.name(ppl, id), sales: o.sales, net: o.net, gifts: o.gifts, leads: o.leads, conv: o.leads ? o.sales / o.leads * 100 : null }; }),
-      columns: [{ label: 'Оператор', key: 'name' }, { label: 'Лиды', key: 'leads' }, { label: 'Продажи', key: 'sales' }, { label: 'Конверсия', key: 'conv', render: function (x) { return SL.pct(x.conv); }, sort: function (x) { return x.conv || 0; } }, { label: 'Net, ' + r.cur, key: 'net', render: function (x) { return SL.pm(x.net, r.cur); } }, { label: 'Hadya', key: 'gifts' }],
+      columns: [{ label: 'Оператор', key: 'name' }, { label: 'Лиды', key: 'leads' }, { label: 'Продажи', key: 'sales' }, { label: 'Конверсия', key: 'conv', render: function (x) { return SL.pct(x.conv); }, sort: function (x) { return x.conv || 0; } }, { label: 'Чистая выручка, ' + r.cur, key: 'net', render: function (x) { return SL.pm(x.net, r.cur); } }, { label: 'Hadya', key: 'gifts' }],
       onRow: function (x) { HR.go('#/s-operators/' + x.id); }, empty: 'Нет данных за период'
     });
   }
@@ -96,7 +96,7 @@
           SL.kpi('Мои продажи', HR.fmt.num(m.sales), SL.money(m.gross, r.cur), '#/s-history?type=sale') +
           SL.kpi('Мои подарки (Hadya)', HR.fmt.num(m.gifts), 'не входят в выручку', '#/s-history?type=gift') +
           SL.kpi('Мои возвраты', '<span class="neg">' + SL.money(m.refunds, r.cur) + '</span>', m.refundsCount + ' шт.', '#/s-history?type=refund') +
-          SL.kpi('Net Sales', '<span class="pos">' + SL.money(m.net, r.cur) + '</span>', '', '#/s-history') +
+          SL.kpi('Чистая выручка', '<span class="pos">' + SL.money(m.net, r.cur) + '</span>', '', '#/s-history') +
           SL.kpi('Моя конверсия', SL.pct(m.conversion), m.sales + ' из ' + m.leads + ' лидов', '#/s-funnel') +
           SL.kpi('Мой план', plan ? SL.money(plan.target_amount, plan.currency) : '—', plan ? HR.fmt.date(plan.period_start) + ' — ' + HR.fmt.date(plan.period_end) : 'план не назначен', '#/s-plans') +
           SL.kpi('Выполнение плана', planFact ? SL.pct(planFact.pct) : '—', planFact ? U.prog(planFact.pct) : '', '#/s-plans') +
@@ -153,7 +153,7 @@
           { label: 'Команда', key: 'team' }, { label: 'Лиды', key: 'leads' }, { label: 'Обработано', key: 'processed' },
           { label: 'Не обработано', key: 'unprocessed', render: function (x) { return x.unprocessed ? '<span class="neg">' + x.unprocessed + '</span>' : '0'; }, sort: function (x) { return x.unprocessed; } },
           { label: 'Звонки', key: 'calls' }, { label: 'Продажи', key: 'sales' }, { label: 'Конверсия', key: 'conversion', render: function (x) { return SL.pct(x.conversion); }, sort: function (x) { return x.conversion || 0; } },
-          { label: 'Net, ' + r.cur, key: 'net', render: function (x) { return SL.pm(x.net, r.cur); }, sort: function (x) { return x.net; } },
+          { label: 'Чистая выручка, ' + r.cur, key: 'net', render: function (x) { return SL.pm(x.net, r.cur); }, sort: function (x) { return x.net; } },
           { label: 'Возвраты', key: 'refunds', render: function (x) { return x.refunds ? '<span class="neg">' + SL.money(x.refunds, r.cur) + '</span>' : '—'; }, sort: function (x) { return x.refunds; } },
           { label: 'Hadya', key: 'gifts' }, { label: 'Просрочено', key: 'tasksOverdue' }
         ],
@@ -178,14 +178,14 @@
       box.innerHTML = '<div class="grid g4">' +
         U.stat('Получено лидов', HR.fmt.num(m.leads)) + U.stat('Обработано', HR.fmt.num(m.processed)) + U.stat('Не обработано', '<span class="' + (m.unprocessed ? 'neg' : '') + '">' + m.unprocessed + '</span>') +
         U.stat('Звонки', HR.fmt.num(m.calls), 'повторных: ' + m.repeatCalls) + U.stat('Продажи', HR.fmt.num(m.sales)) + U.stat('Конверсия', SL.pct(m.conversion)) +
-        U.stat('Сумма продаж', SL.money(m.gross, r.cur)) + U.stat('Сумма возвратов', '<span class="neg">' + SL.money(m.refunds, r.cur) + '</span>') + U.stat('Net Sales', '<span class="pos">' + SL.money(m.net, r.cur) + '</span>') +
+        U.stat('Сумма продаж', SL.money(m.gross, r.cur)) + U.stat('Сумма возвратов', '<span class="neg">' + SL.money(m.refunds, r.cur) + '</span>') + U.stat('Чистая выручка', '<span class="pos">' + SL.money(m.net, r.cur) + '</span>') +
         U.stat('Средний чек', m.avgCheck == null ? '—' : SL.money(m.avgCheck, r.cur)) + U.stat('Подарки (Hadya)', HR.fmt.num(m.gifts)) + U.stat('Выдано всего', HR.fmt.num(m.issued), 'продажи + подарки') +
         U.stat('Просроченные задачи', '<span class="' + (m.tasksOverdue ? 'neg' : '') + '">' + m.tasksOverdue + '</span>') + U.stat('Потерянные клиенты', HR.fmt.num(m.lost)) + '</div>';
       var days = SL.days(r.from, r.to), s = SL.series(d, days, r.cur, function (x) { return x === id; });
       var c = el.querySelector('#pC');
       c.innerHTML = '<div class="grid g2 mt">' + U.card('<div id="p1"></div>', { title: 'Продажи и выручка по дням' }) + U.card(Object.keys(reasons).length ? '<div class="list">' + Object.keys(reasons).sort(function (a, b) { return reasons[b] - reasons[a]; }).map(function (k) { return '<div class="it"><div class="m"><b>' + esc(k) + '</b></div><b>' + reasons[k] + '</b></div>'; }).join('') + '</div>' : U.empty('Потерянных клиентов нет', 'Данные берутся из amoCRM.'), { title: 'Причины потери клиентов' }) + '</div>' +
         U.card('<div id="p2"></div>', { title: 'История операций', cls: 'mt' });
-      C.line(c.querySelector('#p1'), { labels: days.map(SL.dlabel), series: [{ name: 'Net, ' + r.cur, values: s.net, color: '#2E7D50' }, { name: 'Gross', values: s.gross, color: '#B08D57' }] });
+      C.line(c.querySelector('#p1'), { labels: days.map(SL.dlabel), series: [{ name: 'Чистая выручка, ' + r.cur, values: s.net, color: '#2E7D50' }, { name: 'Продажи, сумма', values: s.gross, color: '#B08D57' }] });
       var ops = d.ops.filter(function (x) { return x.employee_id === id; }).reverse();
       U.table(c.querySelector('#p2'), {
         rows: ops, columns: [{ label: 'Дата', key: 'op_date', render: function (x) { return HR.fmt.date(x.op_date); } }, { label: 'Тип', key: 'type', render: function (x) { return SL.typeBadge(x.type); } }, { label: 'ID', key: 'ext_id' }, { label: 'Клиент', key: 'client_name' }, { label: 'Продукт', key: 'product_name' }, { label: 'Сумма', key: 'amount', render: function (x) { return SL.pm(x.type === 'refund' ? -x.amount : x.type === 'gift' ? 0 : x.amount, x.currency) + (x.type === 'gift' ? ' <span class="small muted">(' + SL.money(x.amount, x.currency) + ')</span>' : ''); }, sort: function (x) { return +x.amount; } }],
@@ -244,7 +244,7 @@
   });
 
   /* ================= РЕЙТИНГ ================= */
-  var CRIT = [['net_sales', 'Net Sales'], ['sales_count', 'Продажи'], ['conversion', 'Конверсия'], ['plan_pct', 'План'], ['avg_check', 'Средний чек'], ['processed', 'Обработка лидов']];
+  var CRIT = [['net_sales', 'Чистая выручка'], ['sales_count', 'Продажи'], ['conversion', 'Конверсия'], ['plan_pct', 'План'], ['avg_check', 'Средний чек'], ['processed', 'Обработка лидов']];
   SL.page('s-leaderboard', 'Рейтинг операторов', null, async function (el) {
     var crit = 'net_sales';
     el.innerHTML = SL.filterBar() + '<div class="mt">' + U.seg('crit', CRIT.map(function (c) { return { v: c[0], l: c[1] }; }), crit) + '</div><div id="lB" class="mt"></div>';
@@ -262,7 +262,7 @@
       U.table(box.querySelector('#lT'), {
         rows: rows.map(function (x, i) { return Object.assign({ rank: i + 1 }, x); }),
         columns: [{ label: '#', key: 'rank' }, { label: 'Оператор', key: 'name', render: function (x) { return (x.is_me ? '<b>' : '') + esc(x.name) + (x.is_me ? ' (вы)</b>' : ''); } }, { label: 'Команда', key: 'team' },
-          { label: 'Продажи', key: 'sales_count' }, { label: 'Net', key: 'net_sales', render: function (x) { return x.net_sales == null ? '<span class="muted">скрыто</span>' : SL.money(x.net_sales, r.cur); }, sort: function (x) { return +x.net_sales || 0; } },
+          { label: 'Продажи', key: 'sales_count' }, { label: 'Чистая выручка', key: 'net_sales', render: function (x) { return x.net_sales == null ? '<span class="muted">скрыто</span>' : SL.money(x.net_sales, r.cur); }, sort: function (x) { return +x.net_sales || 0; } },
           { label: 'Конверсия', key: 'conversion', render: function (x) { return SL.pct(x.conversion); }, sort: function (x) { return +x.conversion || 0; } },
           { label: 'План', key: 'plan_pct', render: function (x) { return SL.pct(x.plan_pct); }, sort: function (x) { return +x.plan_pct || 0; } },
           { label: 'Ср. чек', key: 'avg_check', render: function (x) { return x.avg_check == null ? '—' : SL.money(x.avg_check, r.cur); }, sort: function (x) { return +x.avg_check || 0; } },
